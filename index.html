@@ -1179,10 +1179,11 @@ td.empty-state{padding:20px;text-align:center}
                 <select id="lv-canal">
                   <option>TikTok</option><option>WhatsApp</option><option>Web</option><option>Showroom</option>
                 </select>
+                <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="lv-solo-stock" style="width:auto;flex:none;margin:0" onchange="pycSoloStockCambio(this.checked)"> Buscar solo productos con stock</label>
               </div>
               <div class="form-row">
                 <label class="form-label">Buscar producto</label>
-                <input type="text" id="lv-search" placeholder="Escanea el código de barras o escribe el nombre" oninput="filtrarPrendas(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();pycEnterBuscador();}" autocomplete="off">
+                <input type="text" id="lv-search" placeholder="Escanea el código o escribe palabras del nombre (en cualquier orden)" oninput="filtrarPrendas(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();pycEnterBuscador();}" autocomplete="off">
               </div>
               <div class="form-row">
                 <label class="form-label">Producto</label>
@@ -1195,7 +1196,13 @@ td.empty-state{padding:20px;text-align:center}
                 <label class="form-label">Especificación <span class="text-hint">(opcional, texto libre)</span></label>
                 <input type="text" id="lv-espec" placeholder="ej. caja dañada, edición especial..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();addToCart();}">
               </div>
-              <button class="btn btn-primary w-full" id="lv-btn-agregar" onclick="addToCart()">+ Agregar al carrito</button>
+              <div style="display:flex;gap:8px;align-items:flex-end">
+                <div style="width:90px">
+                  <label class="form-label">Cantidad</label>
+                  <input type="number" id="lv-cant" value="1" min="1" max="99" step="1" inputmode="numeric" style="width:100%;text-align:center" onkeydown="if(event.key==='Enter'){event.preventDefault();addToCart();}">
+                </div>
+                <button class="btn btn-primary" style="flex:1;justify-content:center" id="lv-btn-agregar" onclick="addToCart()">+ Agregar al carrito</button>
+              </div>
             </div>
 
             <div class="card" id="live-resumen-card" style="display:none">
@@ -4042,7 +4049,8 @@ async function loadCatalogoLive(){
   try {
     const prendas = await dbGet('prendas?activo=eq.true&order=nombre');
     DB.prendas = prendas;
-    renderPrendasSelect(prendas);
+    const chk = document.getElementById('lv-solo-stock'); if(chk) chk.checked = pycSoloStock;
+    renderPrendasSelect(pycFiltrarCatalogo(document.getElementById('lv-search')?.value||''));
   } catch(e){ console.error('Catalogo live error:',e); }
 }
 
@@ -4054,19 +4062,62 @@ function renderPrendasSelect(prendas){
   prendas.forEach(p=>{
     const opt = document.createElement('option');
     opt.value = p.id;
-    opt.textContent = `${p.codigo_interno?p.codigo_interno+' · ':''}${p.nombre} — ${p.precio?'S/ '+pycM(p.precio):'⚠️ sin precio'}`;
+    opt.textContent = `${p.codigo_interno?p.codigo_interno+' · ':''}${p.nombre} — ${p.precio?'S/ '+pycM(p.precio):'⚠️ sin precio'} · Stock: ${p.stock||0}`;
     sel.appendChild(opt);
   });
   if(current) sel.value = current;
 }
 
+// Punto y Compra: buscador por varias palabras en cualquier orden, sin tildes, tolera plurales;
+// también por código de barras y código de ítem. Ordena de mayor a menor coincidencia.
+let pycSoloStock = false;
+try { pycSoloStock = localStorage.getItem('pyc_solo_stock')==='1'; } catch(e){}
+function pycSoloStockCambio(v){
+  pycSoloStock = !!v; try{ localStorage.setItem('pyc_solo_stock', v?'1':'0'); }catch(e){}
+  filtrarPrendas(document.getElementById('lv-search')?.value||'');
+}
+function pycRaiz(w){ return (w.length>3 && w.endsWith('s')) ? w.slice(0,-1) : w; } // funkos→funko, collares→collare
+function pycPalabraCoincide(w, t){ // w: palabra del producto, t: palabra buscada
+  const r = pycRaiz(t), rw = pycRaiz(w);
+  if(w===t || rw===r) return 2;
+  if(w.startsWith(r) || (rw.length>=4 && r.startsWith(rw))) return 1;
+  return 0;
+}
+function pycPuntajeProducto(p, q){
+  const qn = pycNormBus(q).trim(); if(!qn) return 1;
+  const cod = pycNormBus(p.codigo||'').trim(), item = pycNormBus(p.codigo_interno||'').trim();
+  if(qn===cod || qn===item) return 1000;
+  const nombre = pycNormBus(p.nombre||'');
+  const resto = pycNormBus([p.categoria, p.especificaciones, cod, item].filter(Boolean).join(' '));
+  const palabrasNombre = nombre.split(/[^a-z0-9ñ]+/).filter(Boolean);
+  const toks = qn.split(/\s+/).filter(Boolean);
+  let hits = 0, score = 0;
+  toks.forEach(t=>{
+    const r = pycRaiz(t);
+    const m = Math.max(0, ...palabrasNombre.map(w=>pycPalabraCoincide(w,t)));
+    if(m===2){ hits++; score += 30; }
+    else if(m===1){ hits++; score += 20; }
+    else if(nombre.includes(r)){ hits++; score += 12; }
+    else if(resto.includes(r)){ hits++; score += 8; }
+  });
+  if(!hits) return 0;
+  if(hits < toks.length){                      // le falta alguna palabra: solo sirve si coincide casi todo
+    if(toks.length < 3 || hits < toks.length-1) return 0;
+    score -= 40;
+  }
+  if(nombre.startsWith(pycRaiz(toks[0]))) score += 10;
+  if(cod.startsWith(qn) || item.startsWith(qn)) score += 50;
+  return Math.max(score,1);
+}
+function pycFiltrarCatalogo(texto){
+  let todas = DB.prendas || [];
+  if(pycSoloStock) todas = todas.filter(p=>(p.stock||0)>0);
+  if(!String(texto||'').trim()) return todas;
+  return todas.map(p=>({p, s:pycPuntajeProducto(p, texto)})).filter(x=>x.s>0)
+    .sort((a,b)=>b.s-a.s || (a.p.nombre||'').localeCompare(b.p.nombre||'')).map(x=>x.p);
+}
 function filtrarPrendas(texto){
-  const todas = DB.prendas || [];
-  const filtradas = texto.trim()==='' ? todas :
-    todas.filter(p=>p.nombre.toLowerCase().includes(texto.toLowerCase()) ||
-                    (p.codigo||'').toLowerCase().includes(texto.toLowerCase()) ||
-                    (p.codigo_interno||'').toLowerCase().includes(texto.toLowerCase()) ||
-                    (p.categoria||'').toLowerCase().includes(texto.toLowerCase()));
+  const filtradas = pycFiltrarCatalogo(texto);
   renderPrendasSelect(filtradas);
   // Si queda un solo producto, se elige solo
   if(texto.trim() && filtradas.length===1){ document.getElementById('lv-prenda').value=filtradas[0].id; }
@@ -4303,17 +4354,22 @@ async function addToCart(){
   if(!prenda) return;
   const precioVenta = (pycPrecioVenta!=null && pycPrecioPrendaId===prendaId) ? pycPrecioVenta : Number(prenda.precio)||0;
   if(!(precioVenta>0)){ toast('⚠️ Este producto no tiene precio. Toca ✏️ para ponerle precio a esta venta, o ponlo en Catálogo.'); return; }
+  const cantEl = document.getElementById('lv-cant');
+  const cant = Math.floor(Number(cantEl?.value||1));
+  if(!(cant>=1 && cant<=99)){ toast('La cantidad debe ser de 1 a 99'); cantEl?.focus(); return; }
   try {
     // Verificar stock ANTES de crear nada — para saber si es pre-venta
-    let esPreventa = false;
     let stockActual = null;
-    try {
-      esPreventa = (prenda.stock||0) <= 0;  // Punto y Compra: stock por producto
-    } catch(e){ /* stock check opcional */ }
+    const stockDisp = Math.max(0, prenda.stock||0);   // Punto y Compra: stock por producto
+    const nPreventa = Math.max(0, cant - stockDisp);  // las unidades que no alcanzan van como pre-venta
+    let esPreventa = nPreventa>0;
+    if(cant>1 && nPreventa>0 && stockDisp>0){
+      if(!confirm('Pediste '+cant+' de "'+prenda.nombre+'" y hay '+stockDisp+' en stock.\n\n'+stockDisp+' se agregan normal y '+nPreventa+' como Pre-venta.\n\n¿Continuar?')){ toast('Cancelado — no se agregó'); return; }
+    }
 
     let preventaFechaEstimada = null;
     if(esPreventa){
-      const dias = prompt('⚠️ "'+prenda.nombre+'"'+(color?' · '+color:'')+' está sin stock.\n\n¿En cuántos días aprox. te llega? (déjalo vacío si no sabes aún)\n\nSe marcará como Pre-venta hasta que registres la compra.', '');
+      const dias = prompt('⚠️ "'+prenda.nombre+'"'+(color?' · '+color:'')+(stockDisp>0?' no alcanza para '+cant+' unidades ('+nPreventa+' sin stock).':' está sin stock.')+'\n\n¿En cuántos días aprox. te llega? (déjalo vacío si no sabes aún)\n\nSe marcará como Pre-venta hasta que registres la compra.', '');
       if(dias===null){ toast('Cancelado — no se agregó'); return; } // canceló el prompt
       const diasNum = parseInt(dias);
       if(!isNaN(diasNum) && diasNum>0){
@@ -4338,7 +4394,7 @@ async function addToCart(){
       carritoId = currentPedidoActivo.carrito_id;
       if(!currentPedidoActivo.canal && canal){ try{ await dbPatch(`pedidos?id=eq.${currentPedidoActivo.id}`,{canal}); currentPedidoActivo.canal=canal; }catch(e){} }
     }
-    const itemRows = await dbPost('carrito_items', {
+    const filas = Array.from({length:cant}, (_,k)=>{ const pv = k >= cant-nPreventa; return {
       carrito_id:carritoId,
       prenda_id:prendaId,
       talla, color: color||'', especificacion: color||null,
@@ -4347,9 +4403,10 @@ async function addToCart(){
       estado_bolsa:'sin_agregar',
       estado_pago:'pendiente',
       monto_pagado:0,
-      preventa: esPreventa,
-      preventa_fecha_estimada: preventaFechaEstimada
-    });
+      preventa: pv,
+      preventa_fecha_estimada: pv ? preventaFechaEstimada : null
+    }; });
+    const itemRows = await dbPost('carrito_items', filas);
     // Descontar stock (puede quedar negativo — eso es lo que luego resuelve una Compra)
     try {
       if(stockActual !== null){
@@ -4357,14 +4414,14 @@ async function addToCart(){
       }
       if(esPreventa) toast('🕒 Agregado como Pre-venta — pendiente de reponer');
     } catch(e){ /* stock check opcional */ }
-    const item = Array.isArray(itemRows)?itemRows[0]:itemRows;
-    if(!item || !item.id){ toast('Error guardando producto — intenta de nuevo'); return; }
-    liveCart.push({id:item.id, prenda_id:prendaId, nombre:prenda.nombre, talla, color:color||'', precio:precioVenta, estado_pago:'pendiente', estado_bolsa:'sin_agregar', preventa:esPreventa});
+    const guardados = (Array.isArray(itemRows)?itemRows:[itemRows]).filter(x=>x && x.id);
+    if(!guardados.length){ toast('Error guardando producto — intenta de nuevo'); return; }
+    guardados.forEach(item=>liveCart.push({id:item.id, prenda_id:prendaId, nombre:prenda.nombre, talla, color:color||'', precio:precioVenta, estado_pago:'pendiente', estado_bolsa:'sin_agregar', preventa:!!item.preventa}));
     pycPrecioVenta = null;
-    // Descontar 1 unidad de stock del modelo (best-effort, no bloquea la venta)
+    // Descontar las unidades del stock del modelo (best-effort, no bloquea la venta)
     let avisoStock = '';
     try {
-      const nuevoStock = (prenda.stock||0)-1;
+      const nuevoStock = (prenda.stock||0)-guardados.length;
       await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nuevoStock});
       prenda.stock = nuevoStock;
       const idx = DB.prendas.findIndex(p=>p.id===prendaId);
@@ -4387,11 +4444,12 @@ async function addToCart(){
     document.getElementById('lv-prenda').value='';
     document.getElementById('lv-espec').value='';
     document.getElementById('lv-search').value='';
-    renderPrendasSelect(DB.prendas);
+    document.getElementById('lv-cant').value='1';
+    renderPrendasSelect(pycFiltrarCatalogo(''));
     updateColorTalla();
     renderLiveCart();
     document.getElementById('lv-search').focus();
-    toast('✓ Producto agregado'+avisoStock);
+    toast('✓ '+(guardados.length>1?guardados.length+' unidades agregadas':'Producto agregado')+avisoStock);
   } catch(e){ toast('Error: '+e.message); }
 }
 
