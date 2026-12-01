@@ -1621,9 +1621,10 @@ td.empty-state{padding:20px;text-align:center}
         </div>
         <div id="sh-sec-subir">
           <div class="card" style="margin-bottom:12px">
-            <div style="font-size:13px;font-weight:600;margin-bottom:4px">Sube las fotos de las boletas de Shalom</div>
+            <div style="font-size:13px;font-weight:600;margin-bottom:4px">Sube las boletas de Shalom (PDF o foto)</div>
+            <div class="text-hint" style="font-size:12px;line-height:1.6;margin-bottom:6px">📄 <strong>Mejor en PDF:</strong> el sistema lee el texto exacto (sin errores de foto). Puedes elegir varios PDF a la vez.</div>
             <div class="text-hint" style="font-size:12px;line-height:1.6;margin-bottom:10px">Toma la foto de frente, con luz pareja y la boleta estirada. Puedes elegir varias a la vez. El sistema lee el DNI, el N.º de orden y el código, busca a la clienta y su pedido, y te muestra todo. Los números de orden y códigos <strong>debes compararlos con la foto</strong> (a veces se confunden 8, 9 o 0) y marcar la casilla de cada una. Nada se marca solo.</div>
-            <label class="btn btn-primary btn-sm" style="cursor:pointer;display:inline-block">📸 Elegir fotos<input type="file" accept="image/*" multiple style="display:none" onchange="shSubir(this)"></label>
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;display:inline-block">📄 Elegir PDF o fotos<input type="file" accept="application/pdf,.pdf,image/*" multiple style="display:none" onchange="shSubir(this)"></label>
             <div id="sh-prog" class="text-hint" style="display:none;margin-top:10px;font-size:12.5px"></div>
           </div>
           <div id="sh-resumen" style="font-size:12.5px;margin-bottom:8px"></div>
@@ -2603,7 +2604,7 @@ let DB = {
 };
 
 const ESTADOS_ORDEN = ['pago_pendiente','pago_parcial','pago_completo','empaquetado','en_camino','entregado'];
-const ESTADOS_LABEL = { acumulando:'Acumulando', listo_envio:'Listo para envío', pago_pendiente:'Pendiente pago', pago_parcial:'Pago parcial', pago_completo:'Pago completo', empaquetado:'Empaquetado', en_camino:'En camino', entregado:'Entregado' };
+const ESTADOS_LABEL = { acumulando:'Acumulando', listo_envio:'Listo para envío', pago_pendiente:'Pendiente pago', pago_parcial:'Pago parcial', pago_completo:'Pago completo', empaquetado:'Empaquetado', en_camino:'Despachado', entregado:'Entregado' };
 const ESTADOS_BADGE = { acumulando:'badge-gray', listo_envio:'badge-warn', pago_pendiente:'badge-danger', pago_parcial:'badge-warn', pago_completo:'badge-ok', empaquetado:'badge-info', en_camino:'badge-pink', entregado:'badge-gray' };
 const ESTADOS_ACTION = { acumulando:'', listo_envio:'', pago_pendiente:'', pago_parcial:'', pago_completo:'Marcar empaquetado', empaquetado:'Registrar despacho', en_camino:'Confirmar entrega', entregado:null };
 const ESTADOS_NEXT = { acumulando:'', listo_envio:'', pago_pendiente:'', pago_parcial:'', pago_completo:'empaquetado', empaquetado:'en_camino', en_camino:'entregado' };
@@ -2652,6 +2653,8 @@ async function doLogin(){
   document.getElementById('sb-item-brasil').style.display='none';
   if(currentUser.rol==='operador') document.getElementById('sb-item-inventario').style.display='none';
   initApp();
+  setTimeout(pycAutoEntregarShalom, 4000);
+  if(!window._pycAutoShalom) window._pycAutoShalom = setInterval(pycAutoEntregarShalom, 30*60*1000);
   if(currentUser.rol==='trabajador') nav('asistencia', document.getElementById('sb-item-asistencia'));
   if(location.hash==='#subir-stock'){
     if(currentUser.rol==='admin') nav('subir', document.getElementById('sb-subir'));
@@ -10250,6 +10253,34 @@ async function renderAsistenciaAdmin(){
 
 // ═══════════════════════════ BOLETAS SHALOM ═══════════════════════════
 const SH_TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+// Punto y Compra: boletas de Shalom en PDF (traen el texto adentro: lectura exacta)
+const SH_PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const SH_PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+function shCargarPdfJs(){
+  return new Promise((res,rej)=>{
+    if(window.pdfjsLib) return res();
+    const s=document.createElement('script'); s.src=SH_PDFJS_URL;
+    s.onload=()=>{ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = SH_PDFJS_WORKER; }catch(e){} res(); };
+    s.onerror=()=>rej(new Error('No se pudo cargar el lector de PDF (revisa tu internet)')); document.head.appendChild(s);
+  });
+}
+function shEsPdf(file){ return /pdf/i.test(file.type||'') || /\.pdf$/i.test(file.name||''); }
+async function shLeerPdf(file){
+  await shCargarPdfJs();
+  const doc = await window.pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+  const page = await doc.getPage(1);
+  const tc = await page.getTextContent();
+  let texto = ''; tc.items.forEach(it=>{ texto += (it.str||'') + (it.hasEOL ? '\n' : ' '); });
+  if(!/ORDEN/i.test(texto)) throw new Error('Este PDF no parece una boleta de Shalom (no tiene N.º de orden)');
+  // Imagen de la boleta para guardarla y mostrarla a la clienta
+  const vp0 = page.getViewport({scale:1}), scale = Math.min(3, 1400/vp0.width), vp = page.getViewport({scale});
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  const ctx = cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+  await page.render({canvasContext:ctx, viewport:vp}).promise;
+  const blob = await new Promise(r=>cv.toBlob(r,'image/jpeg',0.85));
+  const parsed = shParse([texto]); parsed.ordenOk = !!parsed.orden; parsed.claveN = parsed.clave ? 3 : 0;   // texto exacto: no hace falta votar
+  return { parsed, blob };
+}
 const SH_REMITENTE_DNI = '72323443';
 let shRows = [], shClientes = null, shWorker = null, shFiltro = 'todos', shTabActual = 'subir', shAvLista = [], shAvFiltro = 'faltan', shLeyendo = false;
 function shLev(a,b){ const m=a.length,n=b.length; if(!m) return n; if(!n) return m; let p=Array.from({length:n+1},(_,j)=>j);
@@ -10375,7 +10406,8 @@ async function shSubir(input){
     for(const row of nuevas){
       n++; box.textContent = '🔎 Leyendo boleta '+n+' de '+nuevas.length+'… (deja la pantalla encendida)';
       try {
-        const r = await shLeerFoto(row.file);
+        const r = shEsPdf(row.file) ? await shLeerPdf(row.file) : await shLeerFoto(row.file);
+        if(shEsPdf(row.file) && r.blob){ try{ URL.revokeObjectURL(row.url); }catch(e){} row.url = URL.createObjectURL(r.blob); row.revisado = !!(r.parsed.orden && r.parsed.clave); }  // PDF: texto exacto, ya viene revisado
         row.blob = r.blob; row.orden = r.parsed.orden; row.ordenOk = r.parsed.ordenOk; row.clave = r.parsed.clave; row.claveN = r.parsed.claveN; row.emision = r.parsed.emision;
         const cruce = shCruzar(r.parsed, shClientes), best = cruce[0], second = cruce[1];
         row.cruce = cruce.slice(0,4);
@@ -10494,19 +10526,25 @@ function shTab(t){
   if(t==='avisar') shCargarAvisar(); else shRender();
 }
 function shInit(){ shTab(shTabActual); }
-function shAvisados(){ try { return JSON.parse(localStorage.getItem('sh_avisados')||'{}'); } catch(e){ return {}; } }
+function shAvisados(){
+  // Punto y Compra: el aviso de los pedidos se guarda en la base (shalom_avisado_en), así lo ven todos los usuarios
+  let a = {}; try { a = JSON.parse(localStorage.getItem('sh_avisados')||'{}'); } catch(e){}
+  (shAvLista||[]).forEach(p=>{ if(p.tipo==='pe'){ if(p.shalom_avisado_en) a[p.id] = p.shalom_avisado_en; else delete a[p.id]; } });
+  return a;
+}
+function shHoraAviso(iso){ try { return new Date(iso).toLocaleString('es-PE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Lima'}); } catch(e){ return ''; } }
 function shGuardarAvisado(id){ try { const a=shAvisados(); a[id]=new Date().toISOString(); localStorage.setItem('sh_avisados', JSON.stringify(a)); } catch(e){} }
 async function shCargarAvisar(){
   const box = document.getElementById('sh-av-lista'); box.innerHTML='<div class="loading">Cargando...</div>';
   try {
     const sel='id,shalom_orden,shalom_clave,shalom_foto,cliente_id';
     const [pe, br] = await Promise.all([
-      dbGet(`pedidos?shalom_orden=not.is.null&select=${sel},numero,actualizado_en&order=actualizado_en.desc&limit=300`),
+      dbGet(`pedidos?shalom_orden=not.is.null&select=${sel},numero,estado,actualizado_en,shalom_avisado_en&order=actualizado_en.desc&limit=300`),
       dbGet(`brasil_pedidos?shalom_orden=not.is.null&select=${sel},despachado_en&order=despachado_en.desc&limit=300`)
     ]);
     const ids = [...new Set(pe.concat(br).map(p=>p.cliente_id).filter(Boolean))];
     let clis=[]; for(let i=0;i<ids.length;i+=100){ clis = clis.concat(await dbGet(`clientes?id=in.(${ids.slice(i,i+100).join(',')})&select=id,nombre,telefono,direccion,distrito`)); }
-    const L = pe.map(p=>({id:p.id, fecha:p.actualizado_en, ref:'Pedido '+p.numero, ...p, cli:clis.find(c=>c.id===p.cliente_id)||{}}))
+    const L = pe.map(p=>({id:p.id, tipo:'pe', fecha:p.actualizado_en, ref:'Pedido '+p.numero, ...p, cli:clis.find(c=>c.id===p.cliente_id)||{}}))
       .concat(br.map(p=>({id:p.id, fecha:p.despachado_en, ref:'Brasil #'+String(p.id).slice(0,4).toUpperCase(), ...p, cli:clis.find(c=>c.id===p.cliente_id)||{}})));
     L.sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||'')));
     shAvLista = L; shAvRender();
@@ -10529,13 +10567,49 @@ function shAvRender(){
     const btn = tel ? `<a class="btn btn-sm ${hecho?'':'btn-primary'}" target="_blank" href="https://wa.me/51${tel}?text=${encodeURIComponent(shMensaje(p))}" onclick="shMarcarAvisado('${p.id}')">${hecho?'💬 Volver a enviar':'💬 Enviar por WhatsApp'}</a>` : '<span class="badge badge-warn">sin celular</span>';
     return `<div class="card sh-av-row ${hecho?'':'pendiente'}" id="sh-av-${p.id}" style="margin-bottom:8px;display:flex;gap:10px;align-items:center;border-left:3px solid ${hecho?'var(--green)':'#E8A33D'}">
       ${p.shalom_foto?`<a href="${brEsc(p.shalom_foto)}" target="_blank" style="flex:none"><img src="${brEsc(p.shalom_foto)}" style="width:44px;height:60px;object-fit:cover;border-radius:5px;border:1px solid var(--border)"></a>`:''}
-      <div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">${brEsc(c.nombre||'Sin nombre')} ${hecho?'<span class="badge badge-ok" style="font-size:10px">✓ avisada</span>':''}</div>
-      <div class="text-hint" style="font-size:11.5px">${brEsc(p.ref)} · Orden ${brEsc(p.shalom_orden)} · ${brEsc(p.shalom_clave)}</div></div>${btn}</div>`;
+      <div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">${brEsc(c.nombre||'Sin nombre')} ${hecho?'<span class="badge badge-ok" style="font-size:10px">✓ avisada '+brEsc(shHoraAviso(av[p.id]))+'</span>':''}</div>
+      <div class="text-hint" style="font-size:11.5px">${brEsc(p.ref)} · Orden ${brEsc(p.shalom_orden)} · ${brEsc(p.shalom_clave)}${p.tipo==='pe'&&p.estado?' · <strong>'+brEsc(p.estado==='en_camino'?'Despachado':(ESTADOS_LABEL[p.estado]||p.estado))+'</strong>':''}${p.tipo==='pe'&&p.estado==='en_camino'&&p.shalom_avisado_en?' · se marca entregado el '+brEsc(shHoraAviso(new Date(new Date(p.shalom_avisado_en).getTime()+24*3600*1000).toISOString())):''}</div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${btn}${p.tipo==='pe'&&p.estado==='en_camino'?`<button class="btn btn-xs" onclick="shMarcarEntregado('${p.id}')">✓ Marcar entregado</button>`:''}</div></div>`;
   }).join('') : '<div class="card" style="text-align:center;padding:24px;color:var(--text2)">'+(shAvLista.length?'Nada en este filtro 🎉':'Aún no hay envíos con boleta')+'</div>';
 }
-function shMarcarAvisado(id){
-  shGuardarAvisado(id);
+async function shMarcarAvisado(id){
+  const p = shAvLista.find(x=>x.id===id);
+  if(p && p.tipo==='pe'){
+    const ahora = new Date().toISOString();
+    const patch = {};
+    if(!p.shalom_avisado_en) patch.shalom_avisado_en = ahora;                        // se guarda la hora del primer aviso
+    if(!['en_camino','entregado','cancelado'].includes(p.estado)) patch.estado = 'en_camino';   // boleta enviada = despachado
+    if(Object.keys(patch).length){
+      try {
+        await dbPatch(`pedidos?id=eq.${id}`, patch);
+        if(patch.estado){ await registrarHistorialPedido(id, p.estado, 'en_camino', 'Boleta Shalom enviada a la clienta'); p.estado = 'en_camino'; }
+        if(patch.shalom_avisado_en) p.shalom_avisado_en = patch.shalom_avisado_en;
+      } catch(e){ toast('No se pudo guardar el aviso: '+e.message); }
+    }
+  } else shGuardarAvisado(id);
   setTimeout(()=>{ shAvRender(); const n=document.querySelector('.sh-av-row.pendiente'); if(n) n.scrollIntoView({block:'center',behavior:'smooth'}); }, 700);
+}
+async function shMarcarEntregado(id){
+  const p = shAvLista.find(x=>x.id===id); if(!p) return;
+  if(!confirm('¿Marcar el '+p.ref+' de '+(p.cli?.nombre||'la clienta')+' como ENTREGADO?')) return;
+  try {
+    await dbPatch(`pedidos?id=eq.${id}`, {estado:'entregado'});
+    await registrarHistorialPedido(id, p.estado, 'entregado', 'Marcado a mano desde Boletas Shalom');
+    p.estado = 'entregado'; shAvRender(); toast('✓ Marcado como entregado');
+  } catch(e){ toast('Error: '+e.message); }
+}
+// Shalom: 24 h después del aviso a la clienta, el pedido pasa solo a "Entregado" (se revisa al abrir el CRM y cada 30 min)
+async function pycAutoEntregarShalom(){
+  if(!currentUser) return;
+  try {
+    const limite = new Date(Date.now()-24*3600*1000).toISOString();
+    const peds = await dbGet(`pedidos?estado=eq.en_camino&shalom_avisado_en=lt.${encodeURIComponent(limite)}&select=id,numero`);
+    for(const p of peds){
+      await dbPatch(`pedidos?id=eq.${p.id}&estado=eq.en_camino`, {estado:'entregado'});
+      await registrarHistorialPedido(p.id, 'en_camino', 'entregado', 'Automático: 24 h después del aviso de Shalom');
+    }
+    if(peds.length) console.log('Shalom: '+peds.length+' pedido(s) marcados como entregados');
+  } catch(e){ console.warn('Auto-entregado Shalom:', e.message); }
 }
 // ── Página pública: ?envio=<id> (la ve la clienta) ──
 async function showEnvio(id){
