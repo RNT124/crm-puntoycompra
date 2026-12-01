@@ -448,13 +448,14 @@ td.empty-state{padding:20px;text-align:center}
       <div class="f5-body">
         <div class="f5-title">Tus datos de envío</div>
         <div class="f5-desc">Completa tus datos para que podamos preparar tu paquete</div>
-        <label class="f5-label">Nombre completo *</label>
-        <input class="f5-input" id="f5-nombre" placeholder="Nombre y apellido completo">
+        <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#9C9A92;margin:4px 0 8px">👤 Datos de la clienta</div>
+        <label class="f5-label">Nombres y apellidos *</label>
+        <input class="f5-input" id="f5-nombre" placeholder="Nombres y apellidos completos">
         <label class="f5-label">Número WhatsApp *</label>
         <input class="f5-input" id="f5-tel" placeholder="987 654 321" type="tel" maxlength="12">
         <div style="font-size:11px;color:#9C9A92;margin-top:-8px;margin-bottom:12px">⚠️ Coloca el número con el que compraste. Si colocas otro número <strong>tu pedido no se programará</strong>.</div>
-        <label class="f5-label">DNI *</label>
-        <input class="f5-input" id="f5-dni" placeholder="12345678" type="text" maxlength="8">
+        <label class="f5-label">Documento (DNI o CE) *</label>
+        <div style="display:flex;gap:8px"><select class="f5-select" id="f5-tipodoc" style="width:96px;flex:none" onchange="pycDocTipo('f5-dni', this.value)"><option value="DNI">DNI</option><option value="CE">CE</option></select><input class="f5-input" id="f5-dni" placeholder="Número de documento" type="text" maxlength="8" inputmode="numeric" style="flex:1"></div>
 
         <!-- campos shalom -->
         <div id="f5-campos-shalom" style="display:none">
@@ -517,6 +518,7 @@ td.empty-state{padding:20px;text-align:center}
           <input class="f5-input" id="f5-referencia" placeholder="ej. frente al parque, portón azul...">
         </div>
 
+        <div id="f5-recibe"></div>
         <div class="f5-error" id="f5-err-2"></div>
       </div>
       <div class="f5-nav">
@@ -736,13 +738,14 @@ td.empty-state{padding:20px;text-align:center}
         <div class="f5-body">
           <div class="f5-title">Registra tus datos de envío 🌸</div>
           <div class="f5-desc">Llénalo una sola vez y úsalo en todos tus pedidos. Así programar tu envío será mucho más rápido.</div>
-          <label class="f5-label">Nombre completo *</label>
-          <input class="f5-input" id="rg-nombre" placeholder="Nombre y apellido">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#9C9A92;margin:4px 0 8px">👤 Datos de la clienta</div>
+          <label class="f5-label">Nombres y apellidos *</label>
+          <input class="f5-input" id="rg-nombre" placeholder="Nombres y apellidos completos">
           <label class="f5-label">Tu número WhatsApp *</label>
           <input class="f5-input" id="rg-tel" placeholder="987 654 321" type="tel" maxlength="12" readonly style="background:#F1EFE8">
           <div style="font-size:11px;color:#9C9A92;margin-top:-8px;margin-bottom:12px">Con este número te identificamos en cada pedido</div>
-          <label class="f5-label">DNI *</label>
-          <input class="f5-input" id="rg-dni" placeholder="12345678" maxlength="8">
+          <label class="f5-label">Documento (DNI o CE) *</label>
+          <div style="display:flex;gap:8px"><select class="f5-select" id="rg-tipodoc" style="width:96px;flex:none" onchange="pycDocTipo('rg-dni', this.value)"><option value="DNI">DNI</option><option value="CE">CE</option></select><input class="f5-input" id="rg-dni" placeholder="Número de documento" type="text" maxlength="8" inputmode="numeric" style="flex:1"></div>
 
           <label class="f5-label">Tipo de envío *</label>
           <div class="f5-courier-opts" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
@@ -813,6 +816,7 @@ td.empty-state{padding:20px;text-align:center}
             <input class="f5-input" id="rg-ot-detalle" placeholder="Cualquier dato que ayude a coordinar tu envío">
           </div>
 
+          <div id="rg-recibe"></div>
           <div class="f5-error" id="rg-error"></div>
           <button class="f5-btn-full" onclick="rgGuardar()">Guardar mis datos →</button>
         </div>
@@ -2481,6 +2485,95 @@ function pycDatosModalidad(P, tipo){
     return {distrito:v('mv-ciudad'), dir:v('mv-agencia'), ref:''};
   }
   return null;
+}
+// ═══════════ Documento y "¿Quién recibe el pedido?" (Punto y Compra) ═══════════
+function pycDocTipo(inputId, tipo){ const el=document.getElementById(inputId); if(!el) return; el.maxLength = tipo==='CE'?12:8; el.inputMode = tipo==='CE'?'text':'numeric'; el.placeholder = tipo==='CE'?'Carné de extranjería (9 a 12)':'DNI (8 dígitos)'; }
+function pycDocErr(tipo, num, quien){
+  num = String(num||'').trim();
+  if(!num) return 'Ingresa el '+(tipo==='CE'?'carné de extranjería':'DNI')+' de '+quien+'.';
+  if(tipo==='CE'){ if(!/^[A-Za-z0-9]{9,12}$/.test(num)) return 'El carné de extranjería de '+quien+' debe tener de 9 a 12 caracteres.'; }
+  else if(!/^\d{8}$/.test(num)) return 'El DNI de '+quien+' debe tener 8 dígitos.';
+  return '';
+}
+function pycCelErr(tel, quien){ const d=String(tel||'').replace(/\D/g,'').replace(/^51(?=9\d{8}$)/,''); return /^9\d{8}$/.test(d) ? '' : 'El celular de '+quien+' debe tener 9 dígitos y empezar con 9.'; }
+function pycRecibeHtml(P){
+  const card = (k,ico,txt)=>`<div id="${P}-rb-opt-${k}" onclick="pycRecibeSel('${P}','${k}')" style="flex:1;border:1.5px solid #E5E3DC;border-radius:10px;padding:12px 8px;text-align:center;cursor:pointer;font-size:13px;font-weight:600">${ico}<br>${txt}</div>`;
+  return `<div style="border-top:1px solid #E8E6E0;margin-top:6px;padding-top:14px">
+    <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#9C9A92;margin-bottom:8px">📦 ¿Quién recibe el pedido? *</div>
+    <div style="display:flex;gap:10px;margin-bottom:12px">${card('yo','✅','YO RECIBO EL PEDIDO')}${card('otro','👤','Otra persona')}</div>
+    <div id="${P}-rb-yo-res" style="display:none;font-size:12.5px;background:#F1EFE8;border-radius:8px;padding:8px 12px;margin-bottom:12px"></div>
+    <div id="${P}-rb-otro" style="display:none">
+      <label class="f5-label">Nombres y apellidos de quien recibe *</label>
+      <input class="f5-input" id="${P}-rb-nombre" placeholder="Nombres y apellidos completos">
+      <label class="f5-label">Documento de quien recibe (DNI o CE) *</label>
+      <div style="display:flex;gap:8px"><select class="f5-select" id="${P}-rb-tipodoc" style="width:96px;flex:none" onchange="pycDocTipo('${P}-rb-doc', this.value)"><option value="DNI">DNI</option><option value="CE">CE</option></select><input class="f5-input" id="${P}-rb-doc" placeholder="DNI (8 dígitos)" maxlength="8" inputmode="numeric" style="flex:1"></div>
+      <label class="f5-label">Celular de quien recibe *</label>
+      <input class="f5-input" id="${P}-rb-tel" placeholder="987 654 321" type="tel" maxlength="12">
+    </div></div>`;
+}
+const pycRecibeModo = {};
+function pycRecibeSel(P, k){
+  pycRecibeModo[P] = k;
+  ['yo','otro'].forEach(x=>{ const el=document.getElementById(P+'-rb-opt-'+x); if(el){ el.style.borderColor = x===k?'#014590':'#E5E3DC'; el.style.background = x===k?'#E8F0FA':''; } });
+  document.getElementById(P+'-rb-otro').style.display = k==='otro'?'block':'none';
+  pycRecibeResumenYo(P);
+}
+function pycRecibeResumenYo(P){
+  const box = document.getElementById(P+'-rb-yo-res'); if(!box) return;
+  if(pycRecibeModo[P]!=='yo'){ box.style.display='none'; return; }
+  const v = id => (document.getElementById(P+'-'+id)?.value||'').trim();
+  box.innerHTML = `Recibe: <strong>${pycEsc(v('nombre')||'(tu nombre)')}</strong> · ${pycEsc(v('tipodoc')||'DNI')} ${pycEsc(v('dni')||'—')} · 📱 ${pycEsc(v('tel')||'—')}`;
+  box.style.display='block';
+}
+function pycRecibeInit(P, cl){
+  const box = document.getElementById(P+'-recibe'); if(!box) return;
+  box.innerHTML = pycRecibeHtml(P);
+  cl = cl||{};
+  const td = cl.tipo_doc==='CE' ? 'CE' : 'DNI';
+  const sel = document.getElementById(P+'-tipodoc'); if(sel){ sel.value = td; pycDocTipo(P+'-dni', td); }
+  if(cl.dni) document.getElementById(P+'-dni').value = cl.dni;
+  const otro = cl.recibe_mismo===false && cl.recibe_nombre;
+  if(otro){
+    document.getElementById(P+'-rb-nombre').value = cl.recibe_nombre||'';
+    const rt = cl.recibe_tipo_doc==='CE'?'CE':'DNI'; document.getElementById(P+'-rb-tipodoc').value = rt; pycDocTipo(P+'-rb-doc', rt);
+    document.getElementById(P+'-rb-doc').value = cl.recibe_doc||'';
+    document.getElementById(P+'-rb-tel').value = cl.recibe_tel||'';
+  }
+  pycRecibeSel(P, otro ? 'otro' : 'yo');
+  ['nombre','dni','tel','tipodoc'].forEach(id=>{ const el=document.getElementById(P+'-'+id); if(el && !el.dataset.rbHook){ el.dataset.rbHook='1'; el.addEventListener('input', ()=>pycRecibeResumenYo(P)); el.addEventListener('change', ()=>pycRecibeResumenYo(P)); } });
+}
+// Devuelve {err} o los datos para guardar (clienta + quien recibe)
+function pycRecibeDatos(P){
+  const v = id => (document.getElementById(P+'-'+id)?.value||'').trim();
+  const tipo = v('tipodoc')==='CE'?'CE':'DNI', doc = v('dni').toUpperCase();
+  const e1 = pycDocErr(tipo, doc, 'la clienta'); if(e1) return {err:e1};
+  const modo = pycRecibeModo[P];
+  if(!modo) return {err:'Indica quién recibe el pedido.'};
+  if(modo==='yo'){
+    const tel = v('tel').replace(/\D/g,'');
+    return {tipo_doc:tipo, dni:doc, recibe_mismo:true, recibe_nombre:v('nombre'), recibe_tipo_doc:tipo, recibe_doc:doc, recibe_tel:tel};
+  }
+  const nom = v('rb-nombre'); if(!nom) return {err:'Ingresa los nombres y apellidos de quien recibe.'};
+  const rt = v('rb-tipodoc')==='CE'?'CE':'DNI', rd = v('rb-doc').toUpperCase();
+  const e2 = pycDocErr(rt, rd, 'quien recibe'); if(e2) return {err:e2};
+  const rtel = v('rb-tel'); const e3 = pycCelErr(rtel, 'quien recibe'); if(e3) return {err:e3};
+  return {tipo_doc:tipo, dni:doc, recibe_mismo:false, recibe_nombre:nom, recibe_tipo_doc:rt, recibe_doc:rd, recibe_tel:rtel.replace(/\D/g,'').replace(/^51(?=9\d{8}$)/,'')};
+}
+// Quién recibe un pedido: primero lo guardado en el pedido, luego lo de la clienta
+function pycReceptor(ped, cl){
+  ped = ped||{}; cl = cl||{};
+  const docCli = {tipo: cl.tipo_doc==='CE'?'CE':'DNI', doc: cl.dni||''};
+  let r = null;
+  if(ped.recibe_nombre) r = {nombre:ped.recibe_nombre, tipo:ped.recibe_tipo_doc||'DNI', doc:ped.recibe_doc||'', tel:ped.recibe_tel||''};
+  else if(cl.recibe_mismo===false && cl.recibe_nombre) r = {nombre:cl.recibe_nombre, tipo:cl.recibe_tipo_doc||'DNI', doc:cl.recibe_doc||'', tel:cl.recibe_tel||''};
+  if(!r) return {nombre:cl.nombre||'', tipo:docCli.tipo, doc:docCli.doc, tel:cl.telefono||'', otro:false};
+  const norm = s=>String(s||'').trim().toUpperCase();
+  r.otro = !(norm(r.nombre)===norm(cl.nombre) && String(r.doc)===String(cl.dni||''));
+  return r;
+}
+function pycReceptorHtml(ped, cl){
+  const r = pycReceptor(ped, cl); if(!r.otro) return '';
+  return `📦 Recibe: <strong>${pycEsc(r.nombre)}</strong>${r.doc?' · '+pycEsc(r.tipo)+' '+pycEsc(r.doc):''}${r.tel?' · 📱 '+pycEsc(r.tel):''}`;
 }
 function pycMostrarCamposModalidad(P, tipo){
   ['marvisur','olva','recojo','otro'].forEach(k=>{ const el=document.getElementById(P+'-campos-'+k); if(el) el.style.display = tipo===k?'block':'none'; });
@@ -4954,7 +5047,7 @@ function pycCopiarFallback(t){ const ta=document.createElement('textarea'); ta.v
 async function openPedidoModal(id){
   currentPedidoIdx=id;
   try {
-    const rows = await dbGet(`pedidos?id=eq.${id}&select=*,clientes(nombre,telefono)`);
+    const rows = await dbGet(`pedidos?id=eq.${id}&select=*,clientes(nombre,telefono,dni,tipo_doc,recibe_mismo,recibe_nombre,recibe_tipo_doc,recibe_doc,recibe_tel)`);
     const p = rows[0];
     const items = await dbGet(`carrito_items?carrito_id=eq.${p.carrito_id}&estado_bolsa=neq.eliminado&select=*,prendas(nombre,codigo_interno)&order=agregado_en.asc`);
     document.getElementById('mp-title').textContent=p.numero;
@@ -4982,7 +5075,7 @@ async function openPedidoModal(id){
 
     document.getElementById('mp-content').innerHTML=`
       <div class="grid-2 mb-12">
-        <div><div class="text-xs text-hint">Cliente</div><div class="font-500">${p.clientes?.nombre||'—'}${p.clientes?.telefono?' · '+p.clientes.telefono:''}</div></div>
+        <div><div class="text-xs text-hint">Cliente</div><div class="font-500">${p.clientes?.nombre||'—'}${p.clientes?.telefono?' · '+p.clientes.telefono:''}</div>${pycReceptorHtml(p,p.clientes)?'<div style="font-size:12px;margin-top:2px">'+pycReceptorHtml(p,p.clientes)+'</div>':''}</div>
         <div><div class="text-xs text-hint">Fecha de registro</div><div>${fLima(p.creado_en)}</div></div>
         <div><div class="text-xs text-hint">Estado</div><div><span class="badge ${ESTADOS_BADGE[p.estado]}">${ESTADOS_LABEL[p.estado]}</span></div></div>
         <div><div class="text-xs text-hint">Canal</div><div>${p.canal||'—'}</div></div>
@@ -6180,9 +6273,9 @@ async function loadDespacho(){
   document.getElementById('despacho-courier').innerHTML='<div class="loading">Cargando...</div>';
   try {
     // Listos para empaquetar: pago_completo
-    const empaquetar = await dbGet('pedidos?estado=eq.pago_completo&select=id,numero,total,monto_pagado,tipo_envio,fecha_programada,canal,courier_codigo,notas,creado_en,etiqueta_en,carrito_id,cliente_id,clientes(nombre,telefono,dni,distrito,direccion,referencia,tipo_envio_preferido,envio_urgente_en,shalom_agencia)&order=creado_en.asc');
+    const empaquetar = await dbGet('pedidos?estado=eq.pago_completo&select=id,numero,total,monto_pagado,tipo_envio,fecha_programada,canal,courier_codigo,notas,creado_en,etiqueta_en,carrito_id,cliente_id,recibe_nombre,recibe_tipo_doc,recibe_doc,recibe_tel,clientes(nombre,telefono,dni,distrito,direccion,referencia,tipo_envio_preferido,envio_urgente_en,shalom_agencia,tipo_doc,recibe_mismo,recibe_nombre,recibe_tipo_doc,recibe_doc,recibe_tel)&order=creado_en.asc');
     // Empaquetados listos para courier
-    const courier = await dbGet('pedidos?estado=eq.empaquetado&select=id,numero,total,monto_pagado,tipo_envio,fecha_programada,canal,courier_codigo,notas,creado_en,etiqueta_en,carrito_id,cliente_id,clientes(nombre,telefono,dni,distrito,direccion,referencia,tipo_envio_preferido,envio_urgente_en,shalom_agencia)&order=creado_en.asc');
+    const courier = await dbGet('pedidos?estado=eq.empaquetado&select=id,numero,total,monto_pagado,tipo_envio,fecha_programada,canal,courier_codigo,notas,creado_en,etiqueta_en,carrito_id,cliente_id,recibe_nombre,recibe_tipo_doc,recibe_doc,recibe_tel,clientes(nombre,telefono,dni,distrito,direccion,referencia,tipo_envio_preferido,envio_urgente_en,shalom_agencia,tipo_doc,recibe_mismo,recibe_nombre,recibe_tipo_doc,recibe_doc,recibe_tel)&order=creado_en.asc');
 
     despachoActual = [...empaquetar,...courier];
     despachoActual.forEach(p=>{ p._tipo = empaquetar.includes(p) ? 'empaquetar' : 'courier'; });
@@ -6615,7 +6708,7 @@ async function bulkImprimirEtiquetas(){
   const peds = lista.map(p=>{
     const c = p.clientes||{};
     const n = items.filter(i=>i.carrito_id===p.carrito_id).length;
-    return {id:p.id, codigo:p.numero, cli:{...c, tipo_envio_preferido:p.tipo_envio||c.tipo_envio_preferido||''}, usuario_wa:'', etiqueta_en:p.etiqueta_en||null, peru:true, items:Array.from({length:n||1},()=>({cantidad:1})), tieneDatos:true};
+    return {id:p.id, codigo:p.numero, cli:{...c, tipo_envio_preferido:p.tipo_envio||c.tipo_envio_preferido||''}, recibe:pycReceptor(p,c), usuario_wa:'', etiqueta_en:p.etiqueta_en||null, peru:true, items:Array.from({length:n||1},()=>({cantidad:1})), tieneDatos:true};
   });
   brEtqMostrar(peds, true);
 }
@@ -6641,6 +6734,7 @@ function renderDespachoCard(p, tipo){
         + '<div style="font-weight:700;font-size:14px">'+p.numero+'</div>'
         + '<div style="font-size:13px;margin-top:2px">'+c.nombre+'</div>'
         + '<div style="font-size:12px;color:var(--text3);margin-top:1px">📱 '+(c.telefono||'—')+'</div>'
+        + (pycReceptorHtml(p,c)?'<div style="font-size:12px;margin-top:3px">'+pycReceptorHtml(p,c)+'</div>':'')
       + '</div>'
       + '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">'
         + '<span class="badge '+colorEnvio+'" style="font-size:11px">'+labelEnvio+'</span>'
@@ -7484,7 +7578,7 @@ function f5Next(){
     const errEl = document.getElementById('f5-err-2');
     if(!nombre){ errEl.textContent='Ingresa tu nombre completo.'; errEl.style.display='block'; return; }
     if(tel.length < 9){ errEl.textContent='Ingresa tu número de WhatsApp (9 dígitos).'; errEl.style.display='block'; return; }
-    if(!dni || dni.length < 8){ errEl.textContent='Ingresa tu DNI (8 dígitos).'; errEl.style.display='block'; return; }
+    { const rb = pycRecibeDatos('f5'); if(rb.err){ errEl.textContent=rb.err; errEl.style.display='block'; return; } }
     if(f5Courier==='shalom'){
       const {agencia, ciudad} = f5GetAgenciaShalom();
       if(!agencia){ errEl.textContent='Busca y toca tu agencia Shalom de recojo (o escríbela en "No encuentro mi agencia").'; errEl.style.display='block'; return; }
@@ -7561,6 +7655,7 @@ function f5BuildResumen(){
     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#9C9A92;margin-bottom:8px">Datos de entrega</div>
     <div style="line-height:1.7;font-size:12.5px;color:#1A1A18">
       <strong>${nombre}</strong> · ${tel}<br>
+      ${(()=>{ const rb=pycRecibeDatos('f5'); return rb.err||rb.recibe_mismo ? '✅ Recibe la misma clienta<br>' : '📦 Recibe: <strong>'+pycEsc(rb.recibe_nombre)+'</strong> · '+rb.recibe_tipo_doc+' '+pycEsc(rb.recibe_doc)+' · '+pycEsc(rb.recibe_tel)+'<br>'; })()}
       ${pycEnvioLabel(f5Courier)}<br>${f5Courier==='motorizado'||f5Courier==='olva' ? `${dir}${distrito?', '+distrito:''}` : f5Courier==='recojo' ? dir : `${dir}${distrito?', '+distrito:''}`}
     </div>`;
 }
@@ -7572,7 +7667,8 @@ async function f5Confirmar(){
 
   const nombre = document.getElementById('f5-nombre').value.trim();
   const tel = document.getElementById('f5-tel').value.replace(/\s/g,'');
-  const dni = document.getElementById('f5-dni').value.trim();
+  const rb = pycRecibeDatos('f5'); if(rb.err){ alert(rb.err); return; }
+  const dni = rb.dni;
   const costoEnvio = f5CostoEnvioActual()||0;
   const {distrito, dir, ref} = f5DatosEntrega();
 
@@ -7580,6 +7676,7 @@ async function f5Confirmar(){
     // Actualizar clienta
     await dbPatch(`clientes?id=eq.${ped.cliente_id}`, {
       nombre, dni, distrito, direccion:dir, referencia:ref,
+      tipo_doc:rb.tipo_doc, recibe_mismo:rb.recibe_mismo, recibe_nombre:rb.recibe_nombre, recibe_tipo_doc:rb.recibe_tipo_doc, recibe_doc:rb.recibe_doc, recibe_tel:rb.recibe_tel,
       costo_envio:costoEnvio, tipo_envio_preferido:f5Courier,
       shalom_agencia: f5Courier==='shalom' ? (f5GetAgenciaShalom().oficial||null) : null
     });
@@ -7587,6 +7684,7 @@ async function f5Confirmar(){
     await dbPatch(`pedidos?id=eq.${ped.id}`, {
       tipo_envio: f5Courier,
       distrito, direccion:dir,
+      recibe_nombre:rb.recibe_nombre, recibe_tipo_doc:rb.recibe_tipo_doc, recibe_doc:rb.recibe_doc, recibe_tel:rb.recibe_tel,
       costo_envio:costoEnvio,
       total: ped.subtotal + costoEnvio
     });
@@ -7615,6 +7713,7 @@ function showFormEnvio(ped){
   if(cl?.direccion) document.getElementById('f5-direccion').value = cl.direccion;
   if(cl?.distrito) document.getElementById('f5-distrito').value = cl.distrito;
   if(cl?.referencia) document.getElementById('f5-referencia').value = cl.referencia;
+  pycRecibeInit('f5', cl);
 
   // Mostrar primer paso
   document.querySelectorAll('.f5-paso').forEach(p=>p.style.display='none');
@@ -7767,6 +7866,7 @@ function rgMostrarFormNuevo(tel){
   document.getElementById('rg-tel').value = tel;
   document.getElementById('rg-nombre').value='';
   document.getElementById('rg-dni').value='';
+  pycRecibeInit('rg', {});
   document.getElementById('rg-direccion').value='';
   document.getElementById('rg-referencia').value='';
   document.getElementById('rg-distrito').value='';
@@ -7796,7 +7896,7 @@ async function rgGuardar(){
   const errEl = document.getElementById('rg-error');
   if(!nombre){ errEl.textContent='Ingresa tu nombre completo.'; errEl.style.display='block'; return; }
   if(tel.length < 9){ errEl.textContent='Ingresa tu número de WhatsApp (9 dígitos).'; errEl.style.display='block'; return; }
-  if(!dni || dni.length < 8){ errEl.textContent='Ingresa tu DNI (8 dígitos).'; errEl.style.display='block'; return; }
+  const rb = pycRecibeDatos('rg'); if(rb.err){ errEl.textContent=rb.err; errEl.style.display='block'; return; }
   if(!rgCourier){ errEl.textContent='Elige tu tipo de envío.'; errEl.style.display='block'; return; }
 
   let distrito, dir, ref='', costoEnv, tipoEnvio;
@@ -7821,7 +7921,7 @@ async function rgGuardar(){
   errEl.style.display='none';
   try {
     const existe = await dbGet(`clientes?telefono=eq.${tel}`);
-    const patch = {nombre, distrito, direccion:dir, referencia:ref, dni, costo_envio:costoEnv, tipo_envio_preferido:tipoEnvio, shalom_agencia: rgCourier==='shalom' ? (rgGetAgenciaShalom().oficial||null) : null};
+    const patch = {nombre, distrito, direccion:dir, referencia:ref, dni:rb.dni, tipo_doc:rb.tipo_doc, recibe_mismo:rb.recibe_mismo, recibe_nombre:rb.recibe_nombre, recibe_tipo_doc:rb.recibe_tipo_doc, recibe_doc:rb.recibe_doc, recibe_tel:rb.recibe_tel, costo_envio:costoEnv, tipo_envio_preferido:tipoEnvio, shalom_agencia: rgCourier==='shalom' ? (rgGetAgenciaShalom().oficial||null) : null};
     if(existe && existe.length){
       await dbPatch(`clientes?telefono=eq.${tel}`, patch);
       rgClienteActual = {...existe[0], ...patch};
@@ -7845,7 +7945,7 @@ async function rgGuardar(){
   if(rgModoBrasil){ try { await rgBrVincular(); } catch(e){ errEl.textContent='Error vinculando tu pedido: '+e.message; errEl.style.display='block'; return; } }
   document.getElementById('rg-form-wrap').style.display='none';
   document.getElementById('rg-confirm-wrap').style.display='block';
-  document.getElementById('rg-confirm-detalle').innerHTML = `<strong>${pycEsc(nombre)}</strong><br>${pycEnvioLabel(rgCourier)}<br>${pycEsc(dir)}${ref?', '+pycEsc(ref):''}${distrito?'<br>'+pycEsc(distrito):''}<br><span style="color:var(--text3)">WA: ${tel}</span>`;
+  document.getElementById('rg-confirm-detalle').innerHTML = `<strong>${pycEsc(nombre)}</strong><br>${rb.recibe_mismo?'':'📦 Recibe: '+pycEsc(rb.recibe_nombre)+' · '+rb.recibe_tipo_doc+' '+pycEsc(rb.recibe_doc)+'<br>'}${pycEnvioLabel(rgCourier)}<br>${pycEsc(dir)}${ref?', '+pycEsc(ref):''}${distrito?'<br>'+pycEsc(distrito):''}<br><span style="color:var(--text3)">WA: ${tel}</span>`;
 
   // ¿Ya tiene pedidos acumulados/activos? Si sí, ofrecer solicitar envío urgente
   const urgenteWrap = document.getElementById('rg-confirm-urgente-wrap');
@@ -7870,6 +7970,7 @@ function rgEditar(){
   rgMostrarFormNuevo(tel.replace(/\D/g,''));
   if(rgClienteActual){
     document.getElementById('rg-nombre').value = rgClienteActual.nombre||'';
+    pycRecibeInit('rg', rgClienteActual);
     document.getElementById('rg-dni').value = rgClienteActual.dni||'';
     const tPref = (rgClienteActual.tipo_envio_preferido||'motorizado').toLowerCase();
     const esShalom = tPref.startsWith('shalom');
@@ -9255,14 +9356,16 @@ async function brEtqCanvas(p){
 
   // 3) Datos: se prueba con letra grande y se achica hasta que todo quepa sobre el pie
   const FOOT = 84, yMax = H-FOOT-16;
-  const nombre = String(c.nombre||p.usuario_wa||'Sin nombre').toUpperCase();
+  const rcp = p.recibe && p.recibe.otro ? p.recibe : null;   // Punto y Compra: si recibe otra persona, la etiqueta va a su nombre
+  const nombre = String((rcp?rcp.nombre:c.nombre)||p.usuario_wa||'Sin nombre').toUpperCase();
   // El nombre se ajusta solo (máx. 2 líneas) para no achicar el resto de datos
   let fsNom = 42; for(; fsNom>=20; fsNom-=2){ ctx.font = `bold ${fsNom}px ${FONT}`; const nl = brEtqWrap(ctx, nombre, narrowW); if(nl.length<=2 && nl.every(t=>ctx.measureText(t).width<=narrowW)) break; }
   const bloques = [
     {t:nombre, b:true, fijo:fsNom},
-    {t:'CEL: '+(tel ? tel.replace(/(\d{3})(\d{3})(\d{3})/,'$1 $2 $3') : '—'), b:true, k:1.1},
+    {t:'CEL: '+((rcp?rcp.tel:tel) ? String(rcp?rcp.tel:tel).replace(/(\d{3})(\d{3})(\d{3})/,'$1 $2 $3') : '—'), b:true, k:1.1},
   ];
-  if(c.dni) bloques.push({t:'DNI: '+c.dni, b:true, k:1.1});
+  if(rcp){ if(rcp.doc) bloques.push({t:(rcp.tipo||'DNI')+': '+rcp.doc, b:true, k:1.1}); }
+  else if(c.dni) bloques.push({t:(c.tipo_doc==='CE'?'CE':'DNI')+': '+c.dni, b:true, k:1.1});
   if(tipo.startsWith('recojo')) bloques.push({t:c.direccion||'Recojo en tienda', b:true, k:1});
   else if(esAgencia){
     if(c.distrito) bloques.push({t:String(c.distrito).toUpperCase(), b:true, k:1});
