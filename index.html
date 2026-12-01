@@ -1022,6 +1022,9 @@ td.empty-state{padding:20px;text-align:center}
             </div>
           </div>
 
+          <!-- ── Meta del mes (Punto y Compra) ── -->
+          <div class="card mb-16" id="db-meta"><div class="loading">Cargando meta del mes...</div></div>
+
           <!-- ── Nivel 1: KPIs ── -->
           <div class="metrics-grid" id="db-metrics"></div>
 
@@ -2640,6 +2643,93 @@ async function initApp(){
   Promise.all(tareas);
 }
 
+// ═══════════ META DEL MES (Punto y Compra) ═══════════
+// Se mide por lo VENDIDO: suma del subtotal de los pedidos no cancelados creados en el mes (igual que "Vendido" del Dashboard).
+// La meta se guarda en la tabla config (clave 'meta_AAAA-MM'), así todos los usuarios ven la misma.
+const PYC_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+let pycMetaPedidos = [];
+function pycMesClave(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+async function pycLeerMetas(){
+  const rows = await dbGet('config?clave=like.meta_*&select=clave,valor');
+  const m = {}; rows.forEach(r=>{ const n = Number(r.valor); if(n>0) m[r.clave.slice(5)] = n; }); return m;
+}
+async function pycRenderMeta(pedidosNoCancel){
+  if(pedidosNoCancel) pycMetaPedidos = pedidosNoCancel;
+  const box = document.getElementById('db-meta'); if(!box) return;
+  const esAdm = currentUser?.rol==='admin';
+  let metas;
+  try { metas = await pycLeerMetas(); }
+  catch(e){ box.innerHTML = '<div class="text-hint" style="font-size:12.5px">🎯 Meta del mes: falta crear la tabla <strong>config</strong> en la base de datos.</div>'; return; }
+  const hoy = new Date(), clave = pycMesClave(hoy);
+  const vendidoMes = {};
+  pycMetaPedidos.forEach(p=>{ const k = pycMesClave(new Date(p.creado_en)); vendidoMes[k] = (vendidoMes[k]||0) + (Number(p.subtotal)||0); });
+  const vendido = pycR2(vendidoMes[clave]||0);
+  const meta = metas[clave]||0;
+  const nombreMes = PYC_MESES[hoy.getMonth()]+' '+hoy.getFullYear();
+  const btn = esAdm ? `<button class="btn btn-xs" onclick="pycEditarMeta()">✏️ ${meta?'Cambiar meta':'Poner meta'}</button>` : '';
+  // Últimos 6 meses (incluye el actual)
+  const meses = [];
+  for(let i=5;i>=0;i--){ const d = new Date(hoy.getFullYear(), hoy.getMonth()-i, 1); const k = pycMesClave(d); meses.push({k, lbl:PYC_MESES[d.getMonth()].slice(0,3), v:pycR2(vendidoMes[k]||0), m:metas[k]||0}); }
+  const maxV = Math.max(1, ...meses.map(x=>Math.max(x.v, x.m)));
+  const historial = `<div style="margin-top:14px">
+      <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:6px">Últimos 6 meses</div>
+      ${meses.map(x=>{ const pct = x.m ? Math.round(x.v/x.m*100) : null; return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0">
+        <span style="width:30px;color:var(--text2)">${x.lbl}</span>
+        <div style="flex:1;position:relative;height:12px;background:var(--bg2,#f1f1f1);border-radius:6px;overflow:hidden">
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100,x.v/maxV*100)}%;background:${x.m && x.v>=x.m?'var(--green)':'var(--primary,#014590)'};border-radius:6px"></div>
+          ${x.m?`<div title="Meta" style="position:absolute;top:-2px;bottom:-2px;left:calc(${Math.min(100,x.m/maxV*100)}% - 1px);width:2px;background:var(--red)"></div>`:''}
+        </div>
+        <span style="width:150px;text-align:right">S/ ${pycM(x.v)}${pct!==null?` <span class="text-hint">(${pct}%)</span>`:''}</span>
+      </div>`; }).join('')}
+      <div class="text-hint" style="font-size:11px;margin-top:4px">La rayita roja es la meta de ese mes. Verde = meta cumplida.</div>
+    </div>`;
+  if(!meta){
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="card-title" style="margin:0">🎯 Meta de ${nombreMes}</div>${btn}</div>
+      <div style="font-size:13px;margin-top:8px">Aún no hay meta para este mes. Vendido hasta hoy: <strong>S/ ${pycM(vendido)}</strong>${esAdm?'':' — un administrador puede ponerla.'}</div>${historial}`;
+    return;
+  }
+  const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth()+1, 0).getDate();
+  const diaHoy = hoy.getDate();
+  const diasRestantes = ultimoDia - diaHoy + 1;            // incluye hoy
+  const falta = pycR2(Math.max(0, meta - vendido));
+  const pct = Math.round(vendido/meta*100);
+  const porDiaNecesario = diasRestantes>0 ? pycR2(falta/diasRestantes) : 0;
+  const ritmo = pycR2(vendido/diaHoy);
+  const cumplida = vendido >= meta;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="card-title" style="margin:0">🎯 Meta de ${nombreMes}: S/ ${pycM(meta)}</div>${btn}</div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px">
+      <span style="font-size:22px;font-weight:700;color:${cumplida?'var(--green)':'inherit'}">${pct}%</span>
+      <span style="font-size:13px">Vendido: <strong>S/ ${pycM(vendido)}</strong></span>
+    </div>
+    <div style="height:14px;background:var(--bg2,#f1f1f1);border-radius:7px;overflow:hidden">
+      <div style="height:100%;width:${Math.min(100,pct)}%;background:${cumplida?'var(--green)':'var(--primary,#014590)'};border-radius:7px"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px;font-size:12.5px">
+      ${cumplida
+        ? `<div>🎉 <strong>¡Meta cumplida!</strong> Superaste por S/ ${pycM(vendido-meta)}</div>`
+        : `<div>Falta: <strong>S/ ${pycM(falta)}</strong></div>
+           <div>Quedan <strong>${diasRestantes}</strong> día(s) (con hoy)</div>
+           <div>Necesitas: <strong>S/ ${pycM(porDiaNecesario)}</strong> por día</div>`}
+      <div>Vas a: <strong>S/ ${pycM(ritmo)}</strong> por día</div>
+    </div>${historial}`;
+}
+async function pycEditarMeta(){
+  if(currentUser?.rol!=='admin'){ toast('Solo un administrador puede cambiar la meta'); return; }
+  const hoy = new Date(), clave = pycMesClave(hoy);
+  let actual = 0; try { actual = (await pycLeerMetas())[clave]||0; } catch(e){}
+  const txt = prompt('Meta de venta de '+PYC_MESES[hoy.getMonth()]+' '+hoy.getFullYear()+' (S/)\nSe mide por lo vendido en el mes.', actual||'');
+  if(txt===null) return;
+  const n = impNumero(String(txt).trim());
+  if(n===null || n<=0){ toast('Escribe un monto mayor a 0'); return; }
+  try {
+    await supaFetch('config?on_conflict=clave', 'POST', JSON.stringify({clave:'meta_'+clave, valor:String(pycR2(n)), actualizado_en:new Date().toISOString()}), 'resolution=merge-duplicates,return=representation');
+    toast('✓ Meta guardada: S/ '+pycM(n));
+    pycRenderMeta();
+  } catch(e){ toast('Error guardando la meta: '+e.message); }
+}
+
 async function loadDashboard(){
   try {
     const hoy = new Date();
@@ -2659,6 +2749,7 @@ async function loadDashboard(){
 
     const noCancel = pedidos.filter(p=>p.estado!=='cancelado');
     const activos = noCancel.filter(p=>!['entregado','acumulando'].includes(p.estado));
+    pycRenderMeta(noCancel).catch(e=>console.warn('Meta:', e.message));
 
     // ── Rango según período seleccionado ──
     let rangoInicio, rangoLabel, rangoAntInicio, rangoAntFin;
@@ -7871,7 +7962,9 @@ async function loadCortes(f){
     // Traemos TODO el historial (sin filtro de fecha) — el filtro de arriba solo decide
     // qué clientas aparecen en la lista; el saldo de cada una siempre se calcula completo,
     // para que nunca diga "Todo pagado" si en realidad debe algo de un mes anterior.
-    const todosItems = await dbGet(`carrito_items?estado_bolsa=neq.eliminado&select=*,prendas(nombre,precio,codigo_interno),carritos(cliente_id,clientes(nombre,telefono,dni))&order=agregado_en.desc`);
+    // Punto y Compra: solo pedidos que aún no se entregan (los entregados y cancelados se ven en Pedidos)
+    const todosItemsRaw = await dbGet(`carrito_items?estado_bolsa=neq.eliminado&select=*,prendas(nombre,precio,codigo_interno),carritos(cliente_id,clientes(nombre,telefono,dni),pedidos(estado))&order=agregado_en.desc`);
+    const todosItems = todosItemsRaw.filter(it=>{ const ps = it.carritos?.pedidos; const est = (Array.isArray(ps)?ps[0]:ps)?.estado; return !['entregado','cancelado'].includes(est); });
     const itemsEnPeriodo = desde ? todosItems.filter(it=>new Date(it.agregado_en) >= desde && (!hasta || new Date(it.agregado_en) < hasta)) : todosItems;
 
     // Total vendido y cobrado real del período (incluye abonos parciales, no solo prendas 100% confirmadas)
