@@ -4957,6 +4957,10 @@ Aquí ves tu boleta y el seguimiento 👇
 {link_boleta}
 
 ¡Gracias por tu compra! 💕` },
+  accion_urgente: { titulo:'Link de registro → Frase {accion}: pide envío ya', desc:'Va dentro del mensaje que la clienta nos envía cuando toca "Solicitar envío lo antes posible".',
+    vars:{}, texto:'Acabo de solicitar que mi pedido salga LO ANTES POSIBLE 🚀' },
+  accion_acumular: { titulo:'Link de registro → Frase {accion}: sigue acumulando', desc:'Va dentro del mensaje que la clienta nos envía cuando toca "Prefiero seguir acumulando".',
+    vars:{}, texto:'Prefiero seguir ACUMULANDO productos por ahora 🛍️' },
   cliente_envio: { titulo:'Link de registro → Mensaje que la clienta nos envía', desc:'Al terminar el formulario, la clienta nos escribe con este texto.',
     vars:{nombre:'Nombre de la clienta', celular:'Celular de la clienta', accion:'Si pidió envío ya o seguir acumulando', datos_envio:'Su modalidad y dirección'},
     texto:`Hola! Soy {nombre} (WA: {celular}).
@@ -4986,7 +4990,7 @@ async function pycMsgRenderConfig(){
         <span class="badge ${editado?'badge-ok':'badge-gray'}" style="font-size:10.5px">${editado?'✏️ personalizado':'original'}</span>
       </div>
       <div class="text-hint" style="font-size:12px;margin:2px 0 8px">${pycEsc(d.desc)}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(d.vars).map(([k,lbl])=>`<button type="button" class="btn btn-xs" title="${pycEsc(lbl)}" onclick="pycMsgInsertar('${id}','{${k}}')">{${k}}</button>`).join('')}</div>
+      <div style="display:${Object.keys(d.vars).length?'flex':'none'};gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(d.vars).map(([k,lbl])=>`<button type="button" class="btn btn-xs" title="${pycEsc(lbl)}" onclick="pycMsgInsertar('${id}','{${k}}')">{${k}}</button>`).join('')}</div>
       <textarea id="pyc-msg-${id}" rows="${Math.min(14, Math.max(3, (pycMsgCustom[id]||d.texto).split('\n').length+1))}" style="width:100%;font-size:13px;line-height:1.5;font-family:inherit">${pycEsc(pycMsgCustom[id]||d.texto)}</textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap">
         ${editado?`<button class="btn btn-sm" onclick="pycMsgRestaurar('${id}')">↩️ Restaurar original</button>`:''}
@@ -7942,9 +7946,7 @@ function rgAbrirWhatsApp(tipo){
   const envioTxt = esShalom
     ? `Shalom — ${c.direccion||'(sin agencia)'} · ${c.distrito||''}${c.dni?`\nDNI: ${c.dni}`:''}`
     : `Motorizado — ${c.direccion||'(sin dirección)'} · ${c.distrito||''}`;
-  const accionTxt = tipo==='urgente'
-    ? 'Acabo de solicitar que mi pedido salga LO ANTES POSIBLE 🚀'
-    : 'Prefiero seguir ACUMULANDO prendas por ahora 🛍️';
+  const accionTxt = pycMsg(tipo==='urgente' ? 'accion_urgente' : 'accion_acumular');
   const msg = pycMsg('cliente_envio', {nombre:c.nombre||'', celular:c.telefono||'', accion:accionTxt, datos_envio:envioTxt});
   const url = `https://wa.me/${CONFIG.WA_NEGOCIO}?text=${encodeURIComponent(msg)}`;
   setTimeout(()=>{ window.location.href = url; }, 900);
