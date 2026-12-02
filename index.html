@@ -2494,6 +2494,23 @@ function pycDatosModalidad(P, tipo){
   return null;
 }
 // ═══════════ Documento y "¿Quién recibe el pedido?" (Punto y Compra) ═══════════
+// ═══════════ HISTORIAL DE STOCK (Punto y Compra) ═══════════
+// Cada cambio de prendas.stock lo anota la base (trigger) en stock_movimientos, con el motivo que manda el sistema.
+function pycMotivo(m){ return String(m||'')+(currentUser?.nombre?' · '+currentUser.nombre:''); }
+async function pycVerHistorialStock(prendaId, nombre){
+  const fmt = t=>{ try{ return new Date(t).toLocaleString('es-PE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Lima'}); }catch(e){ return t; } };
+  let html;
+  try {
+    const rows = await dbGet(`stock_movimientos?prenda_id=eq.${prendaId}&select=antes,despues,cambio,motivo,creado_en&order=creado_en.desc&limit=200`);
+    html = rows.length ? `<table style="width:100%;font-size:12.5px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--text3)"><th style="padding:4px">Fecha</th><th>Cambio</th><th>Stock</th><th>Motivo</th></tr></thead><tbody>`
+      + rows.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:5px 4px;white-space:nowrap">${fmt(r.creado_en)}</td><td style="font-weight:600;color:${r.cambio<0?'var(--red)':'var(--green)'}">${r.cambio>0?'+':''}${r.cambio}</td><td style="white-space:nowrap">${r.antes??'—'} → ${r.despues??'—'}</td><td>${pycEsc(r.motivo||'')}</td></tr>`).join('')
+      + `</tbody></table>` : '<div class="text-hint" style="padding:12px 0">Aún no hay movimientos registrados para este producto (el historial empieza desde que se activó).</div>';
+  } catch(e){ html = '<div style="color:var(--red);font-size:13px">Falta crear el historial en la base de datos (tabla stock_movimientos).</div>'; }
+  let m = document.getElementById('pyc-hist-stock');
+  if(!m){ m = document.createElement('div'); m.id='pyc-hist-stock'; m.className='modal-overlay'; m.onclick=e=>{ if(e.target===m) m.classList.remove('open'); }; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="max-width:640px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><div class="modal-title" style="margin:0">📜 Historial de stock · ${pycEsc(nombre||'')}</div><button class="btn btn-sm" onclick="document.getElementById('pyc-hist-stock').classList.remove('open')">✕ Cerrar</button></div><div style="max-height:65vh;overflow:auto">${html}</div></div>`;
+  m.classList.add('open');
+}
 function pycNombreProvisional(n){ return n==='Nuevo cliente' || n==='Nueva clienta'; } // 'Nueva clienta': nombre provisional de registros antiguos
 function pycDocTipo(inputId, tipo){ const el=document.getElementById(inputId); if(!el) return; el.maxLength = tipo==='CE'?12:8; el.inputMode = tipo==='CE'?'text':'numeric'; el.placeholder = tipo==='CE'?'Carné de extranjería (9 a 12)':'DNI (8 dígitos)'; }
 function pycDocErr(tipo, num, quien){
@@ -3452,7 +3469,7 @@ async function guardarCompra(){
 
     await dbPost('compras', {prenda_id:prendaId, talla:'', color:'', cantidad, costo_total:cantidad*costoUnitario, proveedor, fecha});
     // Punto y Compra: el stock vive en el producto (prendas.stock)
-    await dbPatch(`prendas?id=eq.${prendaId}`, {stock: stockAntes + cantidad});
+    await dbPatch(`prendas?id=eq.${prendaId}`, {stock: stockAntes + cantidad, stock_motivo:pycMotivo('Compra'+(proveedor?' · '+proveedor:''))});
 
     // Pre-ventas de este producto: se resuelven desde la más antigua, hasta cubrir lo comprado
     const preventas = await dbGet(`carrito_items?prenda_id=eq.${prendaId}&preventa=eq.true&estado_bolsa=neq.eliminado&select=id&order=agregado_en.asc&limit=${cantidad}`);
@@ -3789,7 +3806,7 @@ async function invConfirmarGuardar(){
     const prendasAfectadas = new Set();
     // Punto y Compra: el stock del producto queda igual a lo contado
     for(const d of conDiferencia){
-      await dbPatch(`prendas?id=eq.${d.prendaId}`,{stock:d.contado});
+      await dbPatch(`prendas?id=eq.${d.prendaId}`,{stock:d.contado, stock_motivo:pycMotivo('Inventario (conteo)')});
       prendasAfectadas.add(d.prendaId);
     }
 
@@ -4620,7 +4637,7 @@ async function addToCart(){
     try {
       const fr2 = await dbGet(`prendas?id=eq.${prendaId}&select=stock`);   // stock real justo antes de descontar
       const nuevoStock = ((fr2.length?fr2[0].stock:prenda.stock)||0)-guardados.length;
-      await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nuevoStock});
+      await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nuevoStock, stock_motivo:pycMotivo('Venta'+(currentPedidoActivo?.numero?' '+currentPedidoActivo.numero:'')+(currentLiveClient?.nombre?' · '+currentLiveClient.nombre:''))});
       prenda.stock = nuevoStock;
       const idx = DB.prendas.findIndex(p=>p.id===prendaId);
       if(idx>-1) DB.prendas[idx].stock = nuevoStock;
@@ -4741,7 +4758,7 @@ async function removeCartItem(i){
     if(item.prenda_id){
       try {
         const rows = await dbGet(`prendas?id=eq.${item.prenda_id}&select=stock`);
-        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${item.prenda_id}`,{stock:ns}); const ix=(DB.prendas||[]).findIndex(p=>p.id===item.prenda_id); if(ix>-1) DB.prendas[ix].stock=ns; }
+        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${item.prenda_id}`,{stock:ns, stock_motivo:pycMotivo('Quitado del carrito'+(currentPedidoActivo?.numero?' '+currentPedidoActivo.numero:''))}); const ix=(DB.prendas||[]).findIndex(p=>p.id===item.prenda_id); if(ix>-1) DB.prendas[ix].stock=ns; }
       } catch(e){ console.warn('No se pudo devolver stock:', e.message); }
     }
     if(currentPedidoActivo){
@@ -4802,7 +4819,7 @@ async function removeCarritoItem(itemId, precio, pedidoId, pagado, prendaId, mon
     if(prendaId){
       try {
         const rows = await dbGet(`prendas?id=eq.${prendaId}&select=stock`);
-        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${prendaId}`,{stock:ns}); const ix=(DB.prendas||[]).findIndex(p=>p.id===prendaId); if(ix>-1) DB.prendas[ix].stock=ns; }
+        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${prendaId}`,{stock:ns, stock_motivo:pycMotivo('Quitado del pedido')}); const ix=(DB.prendas||[]).findIndex(p=>p.id===prendaId); if(ix>-1) DB.prendas[ix].stock=ns; }
       } catch(e){ console.warn('No se pudo devolver stock:', e.message); }
     }
     toast(itemPagado?'✓ Artículo quitado y su pago descontado':'✓ Artículo eliminado');
@@ -5287,7 +5304,7 @@ async function resolverPreventasCarrito(carritoId){
   for(const it of pendientes){
     // Punto y Compra: entra 1 y sale 1 → el stock del producto sube 1 para cerrar la deuda
     const pr = await dbGet(`prendas?id=eq.${it.prenda_id}&select=stock`);
-    await dbPatch(`prendas?id=eq.${it.prenda_id}`, {stock:(pr[0]?.stock||0)+1});
+    await dbPatch(`prendas?id=eq.${it.prenda_id}`, {stock:(pr[0]?.stock||0)+1, stock_motivo:pycMotivo('Pre-venta resuelta al despachar')});
     await dbPatch(`carrito_items?id=eq.${it.id}`, {preventa:false});
     const prenda = DB.prendas.find(p=>p.id===it.prenda_id);
     await dbPost('compras', {prenda_id:it.prenda_id, talla:it.talla, color:it.color||'', cantidad:1, costo_total:prenda?.costo||0, proveedor:'Resuelto al despachar — Admin', fecha:hoy});
@@ -5774,7 +5791,7 @@ async function cmConfirmar(){
       const rows = await dbGet(`prendas?id=eq.${g.p.id}&select=stock,costo`);   // stock real del momento
       const costoU = pycR2(g.costo!=null ? g.costo : (rows[0]?.costo||0));
       await dbPost('compras', {prenda_id:g.p.id, talla:'', color:'', cantidad:g.cantidad, costo_total:pycR2(g.cantidad*costoU), proveedor:g.proveedor||null, fecha:g.fecha});
-      const patch = {stock:(rows[0]?.stock||0)+g.cantidad};
+      const patch = {stock:(rows[0]?.stock||0)+g.cantidad, stock_motivo:pycMotivo('Compra masiva (Excel)'+(g.proveedor?' · '+g.proveedor:''))};
       if(g.costo!=null && g.costo!==Number(rows[0]?.costo)) patch.costo = g.costo;
       await dbPatch(`prendas?id=eq.${g.p.id}`, patch);
       const pv = await dbGet(`carrito_items?prenda_id=eq.${g.p.id}&preventa=eq.true&estado_bolsa=neq.eliminado&select=id&order=agregado_en.asc&limit=${g.cantidad}`);
@@ -6019,14 +6036,14 @@ async function impAnalizar(){
       if(precio) dato.precio = precio;
       if(cod) dato.codigo = cod;
       if(interno) dato.codigo_interno = interno;
-      if(col.stock>=0 && modo==='reemplazar') dato.stock = Math.round(stockX||0);
-      if(col.stock>=0 && modo==='sumar') dato.stock = (existe.stock||0) + Math.round(stockX||0);
+      if(col.stock>=0 && modo==='reemplazar'){ dato.stock = Math.round(stockX||0); dato.stock_motivo = pycMotivo('Subir inventario (Excel, reemplazar)'); }
+      if(col.stock>=0 && modo==='sumar'){ dato.stock = (existe.stock||0) + Math.round(stockX||0); dato.stock_motivo = pycMotivo('Subir inventario (Excel, sumar)'); }
       actualizar.push({id:existe.id, dato, fila:nFila, antes:existe});
     } else {
       dato.precio = precio||0;
       dato.codigo = cod||null;
       dato.codigo_interno = interno;
-      dato.stock = col.stock>=0 ? Math.round(stockX||0) : 0;
+      dato.stock = col.stock>=0 ? Math.round(stockX||0) : 0; dato.stock_motivo = pycMotivo('Subir inventario (Excel, nuevo)');
       if(!('costo' in dato)) dato.costo = 0;
       dato.tallas = []; dato.colores=''; dato.activo = true;
       nuevos.push({dato, fila:nFila});
@@ -6100,6 +6117,7 @@ function renderCatalogoTabla(prendas){
         <button class="btn btn-xs" onclick="openModalPrenda('${p.id}')">Editar</button>
         <button class="btn btn-xs" onclick="togglePrenda('${p.id}',${p.activo})">${p.activo?'Desactivar':'Activar'}</button>
         <button class="btn btn-xs" onclick="abrirDesgloseVentas('${p.id}','${(p.nombre||'').replace(/'/g,"\\'")}')" title="Ver ventas">📊</button>
+        <button class="btn btn-xs" onclick="pycVerHistorialStock('${p.id}','${(p.nombre||'').replace(/'/g,"\\'")}')" title="Historial de stock">📜</button>
       </td>
     </tr>`).join(''):'<tr><td colspan="8" class="empty-state">Sin productos aún</td></tr>';
 
@@ -6162,7 +6180,7 @@ async function guardarPrenda(){
     tallas:[], colores:'', activo:true
   };
   const stockTxt = document.getElementById('pr-stock').value;
-  if(stockTxt!=='') data.stock = parseInt(stockTxt)||0;
+  if(stockTxt!==''){ data.stock = parseInt(stockTxt)||0; data.stock_motivo = pycMotivo(editingPrendaIdx?'Editado a mano (Catálogo)':'Producto nuevo (Catálogo)'); }
   try {
     if(editingPrendaIdx){
       await dbPatch(`prendas?id=eq.${editingPrendaIdx}`,data);
@@ -6266,7 +6284,7 @@ async function ajusteRapidoStock(prendaId, delta){
   try {
     const rows = await dbGet(`prendas?id=eq.${prendaId}&select=stock,nombre`);
     const nueva = Math.max(0, (rows[0]?.stock||0)+delta);
-    await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nueva});
+    await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nueva, stock_motivo:pycMotivo('Ajuste rápido ('+(delta>0?'+':'')+delta+')')});
     const el = document.getElementById('stk-'+prendaId); if(el) el.textContent=nueva;
     const b = document.getElementById('stkb-'+prendaId); if(b){ b.textContent=nueva+(nueva<=2?' ⚠️':''); b.className='badge '+(nueva<=2?'badge-warn':'badge-ok'); }
     const idx = DB_STOCK.findIndex(r=>r.id===prendaId); if(idx>=0) DB_STOCK[idx].cantidad=nueva;
@@ -6330,7 +6348,7 @@ async function guardarStock(){
     {
       const rows = await dbGet(`prendas?id=eq.${prendaSel}&select=stock`);
       const stockActual = rows[0]?.stock||0;
-      await dbPatch(`prendas?id=eq.${prendaSel}`,{stock:stockActual+cantidad});
+      await dbPatch(`prendas?id=eq.${prendaSel}`,{stock:stockActual+cantidad, stock_motivo:pycMotivo('Ingreso de stock')});
     }
 
     toast('✓ Stock guardado');
