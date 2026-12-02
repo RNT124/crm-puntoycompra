@@ -1289,6 +1289,12 @@ td.empty-state{padding:20px;text-align:center}
           <div class="sec-title">Configuración</div>
         </div>
 
+        <div class="card mb-16" id="pyc-msg-card">
+          <div class="card-title">💬 Mensajes predeterminados</div>
+          <div class="text-muted text-sm mb-12">Cambia aquí los textos que el sistema arma para WhatsApp. Lo que está entre llaves, como <strong>{nombre}</strong>, se reemplaza solo con los datos de cada clienta o pedido. Toca una llave para insertarla donde está el cursor. Los cambios se guardan para todos los usuarios.</div>
+          <div id="pyc-msg-lista"><div class="loading">Cargando mensajes...</div></div>
+        </div>
+
         <div class="card mb-16" style="border-color:var(--red-light)">
           <div class="card-title" style="color:var(--red)">⚠️ Zona de reinicio — acciones irreversibles</div>
           <div class="text-muted text-sm mb-12">Úsalo solo cuando quieras arrancar de cero (por ejemplo, después de terminar las pruebas del sistema). No se puede deshacer.</div>
@@ -2729,6 +2735,7 @@ function nav(page, el){
   if(page==='inventario') loadInventarioHistorial();
   if(page==='brasil') brTab(brTabActual);
   if(page==='boletas') shInit();
+  if(page==='config') pycMsgRenderConfig();
 }
 
 // ═══════════════════════════ INIT ═══════════════════════════
@@ -4895,7 +4902,7 @@ async function confirmarPedido(){
   const linkReg=`${base}?registro`;
   document.getElementById('link-url').textContent=linkPedido;
   document.getElementById('link-registro').textContent=linkReg;
-  document.getElementById('link-wa-msg').textContent=`WA: "Hola! Tu pedido ${numPedido} está registrado. Total productos S/${pycM(sub)}. Sigue tu pedido aquí: ${linkPedido}"`;
+  document.getElementById('link-wa-msg').textContent = 'WA: "'+pycMsg('pedido_registrado', {pedido:numPedido, total:pycM(sub), link_pedido:linkPedido})+'"';
   document.getElementById('modal-link').classList.add('open');
 }
 function copyLink(){ navigator.clipboard.writeText(document.getElementById('link-url').textContent).catch(()=>{}); }
@@ -4910,22 +4917,110 @@ function openModalEnlaces(){
   document.getElementById('msg-envio').textContent = pycMsgEnvio(base);
   document.getElementById('modal-enlaces').classList.add('open');
 }
-function pycMsgRegistro(base){
-  return `¡Hola! 👋 Gracias por comprar en *Punto y Compra* 👑
+// ═══════════ MENSAJES PREDETERMINADOS EDITABLES (Punto y Compra) ═══════════
+// Textos por defecto; si un admin los cambia, se guardan en la tabla config con clave 'msg_<id>'.
+const PYC_MSG_DEF = {
+  registro: { titulo:'Enlaces → Pedir datos de envío', desc:'Para pedirle a la clienta que registre sus datos.',
+    vars:{link_registro:'Link del formulario de registro'},
+    texto:`¡Hola! 👋 Gracias por comprar en *Punto y Compra* 👑
 Para enviarte tus pedidos necesitamos tus datos de envío. Regístralos aquí, solo toma 1 minuto 👇
-🔗 ${base}?registro
-Ten a la mano tu número de WhatsApp, tu DNI y tu dirección (Lima) o la agencia de recojo (provincia).`;
-}
-function pycMsgEnvio(base){
-  return `¡Hola! 👋 Así funcionan tus pedidos en *Punto y Compra* 👑
+🔗 {link_registro}
+Ten a la mano tu número de WhatsApp, tu DNI y tu dirección (Lima) o la agencia de recojo (provincia).` },
+  como_funciona: { titulo:'Enlaces → Cómo funcionan los pedidos', desc:'Explica cómo acumular, pedir el envío y seguir el pedido.',
+    vars:{link_registro:'Link del formulario de registro', link_seguimiento:'Link para seguir el pedido'},
+    texto:`¡Hola! 👋 Así funcionan tus pedidos en *Punto y Compra* 👑
 
 🛍️ *Puedes acumular:* todo lo que compres en nuestros lives se va sumando en un solo pedido.
 🚀 *¿Lo quieres ya?* Entra aquí 👇, escribe tu número y toca *"Solicitar envío lo antes posible"*. Si prefieres seguir comprando, toca *"Prefiero seguir acumulando"*.
-🔗 ${base}?registro
+🔗 {link_registro}
 
 📦 Tu pedido sale cuando el pago está completo. Coordinamos el pago y el envío contigo por WhatsApp.
-🔎 Sigue tu pedido aquí: ${base}?seguimiento`;
+🔎 Sigue tu pedido aquí: {link_seguimiento}` },
+  pedido_registrado: { titulo:'Registrar venta → Pedido generado', desc:'Sale al generar el pedido, junto al link del pedido.',
+    vars:{pedido:'N.º de pedido', total:'Total de productos (S/)', link_pedido:'Link del pedido'},
+    texto:`Hola! Tu pedido {pedido} está registrado. Total productos S/ {total}. Sigue tu pedido aquí: {link_pedido}` },
+  resumen_pedido: { titulo:'Pedidos → Ver → Copiar resumen (encabezado)', desc:'Primera línea del resumen; debajo van solos los productos y el total.',
+    vars:{pedido:'N.º de pedido', nombre:'Nombre de la clienta'},
+    texto:`🛍️ *Resumen de tu pedido {pedido}* — Punto y Compra 👑` },
+  pedido_despachado: { titulo:'Despacho → Copiar msg WA', desc:'Aviso de que el pedido ya salió.',
+    vars:{pedido:'N.º de pedido', nombre:'Nombre de la clienta'},
+    texto:`Hola {nombre}! Tu pedido {pedido} está listo y en camino. Pronto lo tendrás en tus manos 📦 — Punto y Compra` },
+  shalom_aviso: { titulo:'Boletas Shalom → Avisar a la clienta', desc:'Se envía por WhatsApp con los datos de la boleta.',
+    vars:{nombre:'Nombre de la clienta', agencia:'Agencia Shalom', orden:'N.º de orden', codigo:'Código / clave', link_boleta:'Link para ver la boleta'},
+    texto:`Hola {nombre} 👋 ¡Tu pedido ya fue enviado por Shalom! 📦
+
+📍 Agencia: {agencia}
+🔢 N.º de orden: {orden}
+🔑 Código: {codigo}
+
+Aquí ves tu boleta y el seguimiento 👇
+{link_boleta}
+
+¡Gracias por tu compra! 💕` },
+  cliente_envio: { titulo:'Link de registro → Mensaje que la clienta nos envía', desc:'Al terminar el formulario, la clienta nos escribe con este texto.',
+    vars:{nombre:'Nombre de la clienta', celular:'Celular de la clienta', accion:'Si pidió envío ya o seguir acumulando', datos_envio:'Su modalidad y dirección'},
+    texto:`Hola! Soy {nombre} (WA: {celular}).
+{accion}
+
+Mis datos de envío:
+{datos_envio}` },
+};
+let pycMsgCustom = {};
+async function pycMsgCargar(){
+  try { const rows = await dbGet('config?clave=like.msg_*&select=clave,valor'); const m={}; rows.forEach(r=>{ if(r.valor) m[r.clave.slice(4)] = r.valor; }); pycMsgCustom = m; } catch(e){ /* sin tabla: se usan los textos por defecto */ }
 }
+function pycMsg(id, vars){
+  const d = PYC_MSG_DEF[id]; let t = pycMsgCustom[id] || (d ? d.texto : '');
+  vars = vars||{};
+  return t.replace(/\{(\w+)\}/g, (m,k)=> Object.prototype.hasOwnProperty.call(vars,k) ? String(vars[k]??'') : m);
+}
+function pycMsgNombreCorto(n){ const x=String(n||'').trim().split(/\s+/)[0]||''; return x ? x.charAt(0).toUpperCase()+x.slice(1).toLowerCase() : ''; }
+async function pycMsgRenderConfig(){
+  const box = document.getElementById('pyc-msg-lista'); if(!box) return;
+  await pycMsgCargar();
+  box.innerHTML = Object.entries(PYC_MSG_DEF).map(([id,d])=>{
+    const editado = !!pycMsgCustom[id];
+    return `<div style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div style="font-weight:600;font-size:13.5px">${pycEsc(d.titulo)}</div>
+        <span class="badge ${editado?'badge-ok':'badge-gray'}" style="font-size:10.5px">${editado?'✏️ personalizado':'original'}</span>
+      </div>
+      <div class="text-hint" style="font-size:12px;margin:2px 0 8px">${pycEsc(d.desc)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${Object.entries(d.vars).map(([k,lbl])=>`<button type="button" class="btn btn-xs" title="${pycEsc(lbl)}" onclick="pycMsgInsertar('${id}','{${k}}')">{${k}}</button>`).join('')}</div>
+      <textarea id="pyc-msg-${id}" rows="${Math.min(14, Math.max(3, (pycMsgCustom[id]||d.texto).split('\n').length+1))}" style="width:100%;font-size:13px;line-height:1.5;font-family:inherit">${pycEsc(pycMsgCustom[id]||d.texto)}</textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap">
+        ${editado?`<button class="btn btn-sm" onclick="pycMsgRestaurar('${id}')">↩️ Restaurar original</button>`:''}
+        <button class="btn btn-sm btn-primary" onclick="pycMsgGuardar('${id}')">💾 Guardar</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function pycMsgInsertar(id, txt){
+  const ta = document.getElementById('pyc-msg-'+id); if(!ta) return;
+  const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
+  ta.value = ta.value.slice(0,s) + txt + ta.value.slice(e); ta.focus(); ta.selectionStart = ta.selectionEnd = s + txt.length;
+}
+async function pycMsgGuardar(id){
+  if(currentUser?.rol!=='admin'){ toast('Solo un administrador puede cambiar los mensajes'); return; }
+  const ta = document.getElementById('pyc-msg-'+id); const v = (ta?.value||'').replace(/\s+$/,'');
+  if(!v.trim()){ toast('El mensaje no puede quedar vacío'); return; }
+  const desconocidas = [...v.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).filter(k=>!PYC_MSG_DEF[id].vars[k]);
+  if(desconocidas.length && !confirm('Estas llaves no se reemplazarán porque este mensaje no las usa: {'+[...new Set(desconocidas)].join('}, {')+'}\n\n¿Guardar de todas formas?')) return;
+  try {
+    if(v === PYC_MSG_DEF[id].texto) await dbDelete(`config?clave=eq.msg_${id}`);
+    else await supaFetch('config?on_conflict=clave', 'POST', JSON.stringify({clave:'msg_'+id, valor:v, actualizado_en:new Date().toISOString()}), 'resolution=merge-duplicates,return=representation');
+    toast('✓ Mensaje guardado'); pycMsgRenderConfig();
+  } catch(e){ toast('Error guardando: '+e.message); }
+}
+async function pycMsgRestaurar(id){
+  if(!confirm('¿Volver al texto original de "'+PYC_MSG_DEF[id].titulo+'"?')) return;
+  try { await dbDelete(`config?clave=eq.msg_${id}`); toast('✓ Restaurado el original'); pycMsgRenderConfig(); }
+  catch(e){ toast('Error: '+e.message); }
+}
+pycMsgCargar();
+
+function pycMsgRegistro(base){ return pycMsg('registro', {link_registro: base+'?registro'}); }
+function pycMsgEnvio(base){ return pycMsg('como_funciona', {link_registro: base+'?registro', link_seguimiento: base+'?seguimiento'}); }
 function copiarEnlace(id){
   navigator.clipboard.writeText(document.getElementById(id).textContent).then(()=>toast('✓ Link copiado')).catch(()=>{});
 }
@@ -5059,7 +5154,7 @@ async function openPedidoModal(id){
     const grupos = []; items.forEach(it=>{ const f=fLima(it.agregado_en); let g=grupos.find(x=>x.f===f); if(!g){ g={f,items:[]}; grupos.push(g); } g.items.push(it); });
     const lineaItem = it => `${it.prendas?.codigo_interno?it.prendas.codigo_interno+' · ':''}${it.prendas?.nombre||'Producto'}${it.color?' ('+it.color+')':''} · S/ ${pycM(it.precio_unitario)}`;
     const subItems = pycR2(items.reduce((a,it)=>a+(Number(it.precio_unitario)||0),0));
-    pycResumenPedidoTxt = `🛍️ *Resumen de tu pedido ${p.numero}* — Punto y Compra 👑\n` + grupos.map(g=>`\n📅 ${g.f}\n`+g.items.map(it=>'• '+lineaItem(it)).join('\n')).join('\n')
+    pycResumenPedidoTxt = pycMsg('resumen_pedido', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}) + '\n' + grupos.map(g=>`\n📅 ${g.f}\n`+g.items.map(it=>'• '+lineaItem(it)).join('\n')).join('\n')
       + `\n\n*Total productos: S/ ${pycM(subItems)}*` + ((p.monto_pagado||0)>0?`\nPagado: S/ ${pycM(p.monto_pagado)}`:'');
     const requerido=montoRequeridoPedido(p);
     const falta=requerido-(p.monto_pagado||0);
@@ -6762,7 +6857,8 @@ function renderDespachoCard(p, tipo){
 }
 
 function copiarWA(pedidoId, telefono, numero){
-  const msg = 'Hola! Tu pedido '+numero+' está listo y en camino. Pronto lo tendrás en tus manos 📦 — Punto y Compra';
+  const pd = (despachoActual||[]).find(x=>x.id===pedidoId);
+  const msg = pycMsg('pedido_despachado', {pedido:numero, nombre:pycMsgNombreCorto(pd?.clientes?.nombre)}).replace(/^Hola !/,'Hola!');
   navigator.clipboard.writeText(msg).then(()=>toast('✓ Mensaje copiado — pégalo en WhatsApp'));
   if(telefono){ window.open('https://wa.me/51'+telefono.replace(/\D/g,''),'_blank'); }
 }
@@ -7849,7 +7945,7 @@ function rgAbrirWhatsApp(tipo){
   const accionTxt = tipo==='urgente'
     ? 'Acabo de solicitar que mi pedido salga LO ANTES POSIBLE 🚀'
     : 'Prefiero seguir ACUMULANDO prendas por ahora 🛍️';
-  const msg = `Hola! Soy ${c.nombre||''} (WA: ${c.telefono||''}).\n${accionTxt}\n\nMis datos de envío:\n${envioTxt}`;
+  const msg = pycMsg('cliente_envio', {nombre:c.nombre||'', celular:c.telefono||'', accion:accionTxt, datos_envio:envioTxt});
   const url = `https://wa.me/${CONFIG.WA_NEGOCIO}?text=${encodeURIComponent(msg)}`;
   setTimeout(()=>{ window.location.href = url; }, 900);
 }
@@ -10551,9 +10647,8 @@ async function shCargarAvisar(){
   } catch(e){ box.innerHTML='<div style="color:var(--red)">Error: '+brEsc(e.message)+'</div>'; }
 }
 function shMensaje(p){
-  const c=p.cli||{}, nom=String(c.nombre||'').trim().split(/\s+/)[0]||'';
-  const nomC = nom ? nom.charAt(0).toUpperCase()+nom.slice(1).toLowerCase() : '';
-  return `Hola ${nomC} 👋 ¡Tu pedido ya fue enviado por Shalom! 📦\n\n📍 Agencia: ${c.direccion||''}${c.distrito?' ('+c.distrito+')':''}\n🔢 N.º de orden: ${p.shalom_orden}\n🔑 Código: ${p.shalom_clave}\n\nAquí ves tu boleta y el seguimiento 👇\n${BR_URL_BASE}?envio=${p.id}\n\n¡Gracias por tu compra! 💕`;
+  const c=p.cli||{};
+  return pycMsg('shalom_aviso', {nombre:pycMsgNombreCorto(c.nombre), agencia:(c.direccion||'')+(c.distrito?' ('+c.distrito+')':''), orden:p.shalom_orden||'', codigo:p.shalom_clave||'', link_boleta:`${BR_URL_BASE}?envio=${p.id}`}).replace(/^Hola  ?👋/,'Hola 👋');
 }
 function shAvFiltrar(f){ shAvFiltro=f; shAvRender(); }
 function shAvRender(){
