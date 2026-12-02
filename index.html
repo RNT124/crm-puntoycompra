@@ -5161,7 +5161,10 @@ async function openPedidoModal(id){
     const grupos = []; items.forEach(it=>{ const f=fLima(it.agregado_en); let g=grupos.find(x=>x.f===f); if(!g){ g={f,items:[]}; grupos.push(g); } g.items.push(it); });
     const lineaItem = it => `${it.prendas?.codigo_interno?it.prendas.codigo_interno+' · ':''}${it.prendas?.nombre||'Producto'}${it.color?' ('+it.color+')':''} · S/ ${pycM(it.precio_unitario)}`;
     const subItems = pycR2(items.reduce((a,it)=>a+(Number(it.precio_unitario)||0),0));
-    pycResumenPedidoTxt = pycMsg('resumen_pedido', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}) + '\n' + grupos.map(g=>`\n📅 ${g.f}\n`+g.items.map(it=>'• '+lineaItem(it)).join('\n')).join('\n')
+    // Mismo código y misma descripción el mismo día → una sola línea con la cantidad y el monto sumado
+    const lineasDia = g => { const m=[]; g.items.forEach(it=>{ const k=[it.prendas?.codigo_interno||it.prenda_id, it.prendas?.nombre, it.color||''].join('|'); let x=m.find(y=>y.k===k); if(!x){ x={k, it, n:0, s:0}; m.push(x); } x.n++; x.s+=Number(it.precio_unitario)||0; });
+      return m.map(x=> x.n===1 ? '• '+lineaItem(x.it) : `• ${x.it.prendas?.codigo_interno?x.it.prendas.codigo_interno+' · ':''}${x.n} ${x.it.prendas?.nombre||'Producto'}${x.it.color?' ('+x.it.color+')':''} · S/ ${pycM(pycR2(x.s))}`).join('\n'); };
+    pycResumenPedidoTxt = pycMsg('resumen_pedido', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}) + '\n' + grupos.map(g=>`\n📅 ${g.f} (${g.items.length} producto${g.items.length===1?'':'s'})\n`+lineasDia(g)).join('\n')
       + `\n\n*Total productos: S/ ${pycM(subItems)}*` + ((p.monto_pagado||0)>0?`\nPagado: S/ ${pycM(p.monto_pagado)}`:'')
       + (()=>{ const ci = pycMsg('resumen_cierre', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}).trim(); return ci ? '\n\n'+ci : ''; })();
     const requerido=montoRequeridoPedido(p);
