@@ -4942,6 +4942,8 @@ Ten a la mano tu número de WhatsApp, tu DNI y tu dirección (Lima) o la agencia
   resumen_pedido: { titulo:'Pedidos → Ver → Copiar resumen (encabezado)', desc:'Primera línea del resumen; debajo van solos los productos y el total.',
     vars:{pedido:'N.º de pedido', nombre:'Nombre de la clienta'},
     texto:`🛍️ *Resumen de tu pedido {pedido}* — Punto y Compra 👑` },
+  resumen_cierre: { titulo:'Pedidos → Ver → Copiar resumen (cierre)', desc:'Va al final del resumen, después del total. Déjalo vacío si no quieres nada al final.',
+    vars:{pedido:'N.º de pedido', nombre:'Nombre de la clienta'}, opcional:true, texto:'' },
   pedido_despachado: { titulo:'Despacho → Copiar msg WA', desc:'Aviso de que el pedido ya salió.',
     vars:{pedido:'N.º de pedido', nombre:'Nombre de la clienta'},
     texto:`Hola {nombre}! Tu pedido {pedido} está listo y en camino. Pronto lo tendrás en tus manos 📦 — Punto y Compra` },
@@ -5007,11 +5009,11 @@ function pycMsgInsertar(id, txt){
 async function pycMsgGuardar(id){
   if(currentUser?.rol!=='admin'){ toast('Solo un administrador puede cambiar los mensajes'); return; }
   const ta = document.getElementById('pyc-msg-'+id); const v = (ta?.value||'').replace(/\s+$/,'');
-  if(!v.trim()){ toast('El mensaje no puede quedar vacío'); return; }
+  if(!v.trim() && !PYC_MSG_DEF[id].opcional){ toast('El mensaje no puede quedar vacío'); return; }
   const desconocidas = [...v.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).filter(k=>!PYC_MSG_DEF[id].vars[k]);
   if(desconocidas.length && !confirm('Estas llaves no se reemplazarán porque este mensaje no las usa: {'+[...new Set(desconocidas)].join('}, {')+'}\n\n¿Guardar de todas formas?')) return;
   try {
-    if(v === PYC_MSG_DEF[id].texto) await dbDelete(`config?clave=eq.msg_${id}`);
+    if(v === PYC_MSG_DEF[id].texto || (!v.trim() && PYC_MSG_DEF[id].opcional)) await dbDelete(`config?clave=eq.msg_${id}`);
     else await supaFetch('config?on_conflict=clave', 'POST', JSON.stringify({clave:'msg_'+id, valor:v, actualizado_en:new Date().toISOString()}), 'resolution=merge-duplicates,return=representation');
     toast('✓ Mensaje guardado'); pycMsgRenderConfig();
   } catch(e){ toast('Error guardando: '+e.message); }
@@ -5159,7 +5161,8 @@ async function openPedidoModal(id){
     const lineaItem = it => `${it.prendas?.codigo_interno?it.prendas.codigo_interno+' · ':''}${it.prendas?.nombre||'Producto'}${it.color?' ('+it.color+')':''} · S/ ${pycM(it.precio_unitario)}`;
     const subItems = pycR2(items.reduce((a,it)=>a+(Number(it.precio_unitario)||0),0));
     pycResumenPedidoTxt = pycMsg('resumen_pedido', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}) + '\n' + grupos.map(g=>`\n📅 ${g.f}\n`+g.items.map(it=>'• '+lineaItem(it)).join('\n')).join('\n')
-      + `\n\n*Total productos: S/ ${pycM(subItems)}*` + ((p.monto_pagado||0)>0?`\nPagado: S/ ${pycM(p.monto_pagado)}`:'');
+      + `\n\n*Total productos: S/ ${pycM(subItems)}*` + ((p.monto_pagado||0)>0?`\nPagado: S/ ${pycM(p.monto_pagado)}`:'')
+      + (()=>{ const ci = pycMsg('resumen_cierre', {pedido:p.numero, nombre:pycMsgNombreCorto(p.clientes?.nombre)}).trim(); return ci ? '\n\n'+ci : ''; })();
     const requerido=montoRequeridoPedido(p);
     const falta=requerido-(p.monto_pagado||0);
     const esMotorizado=(p.tipo_envio||'').startsWith('motorizado');
