@@ -4555,6 +4555,8 @@ async function addToCart(){
   try {
     // Verificar stock ANTES de crear nada — para saber si es pre-venta
     let stockActual = null;
+    // Punto y Compra: leer el stock REAL de la base (otra persona o una devolución pudo cambiarlo)
+    try { const fr = await dbGet(`prendas?id=eq.${prendaId}&select=stock`); if(fr.length){ prenda.stock = fr[0].stock||0; const ix = DB.prendas.findIndex(p=>p.id===prendaId); if(ix>-1) DB.prendas[ix].stock = prenda.stock; } } catch(e){}
     const stockDisp = Math.max(0, prenda.stock||0);   // Punto y Compra: stock por producto
     const nPreventa = Math.max(0, cant - stockDisp);  // las unidades que no alcanzan van como pre-venta
     let esPreventa = nPreventa>0;
@@ -4616,7 +4618,8 @@ async function addToCart(){
     // Descontar las unidades del stock del modelo (best-effort, no bloquea la venta)
     let avisoStock = '';
     try {
-      const nuevoStock = (prenda.stock||0)-guardados.length;
+      const fr2 = await dbGet(`prendas?id=eq.${prendaId}&select=stock`);   // stock real justo antes de descontar
+      const nuevoStock = ((fr2.length?fr2[0].stock:prenda.stock)||0)-guardados.length;
       await dbPatch(`prendas?id=eq.${prendaId}`,{stock:nuevoStock});
       prenda.stock = nuevoStock;
       const idx = DB.prendas.findIndex(p=>p.id===prendaId);
@@ -4738,7 +4741,7 @@ async function removeCartItem(i){
     if(item.prenda_id){
       try {
         const rows = await dbGet(`prendas?id=eq.${item.prenda_id}&select=stock`);
-        if(rows.length) await dbPatch(`prendas?id=eq.${item.prenda_id}`,{stock:(rows[0].stock||0)+1});
+        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${item.prenda_id}`,{stock:ns}); const ix=(DB.prendas||[]).findIndex(p=>p.id===item.prenda_id); if(ix>-1) DB.prendas[ix].stock=ns; }
       } catch(e){ console.warn('No se pudo devolver stock:', e.message); }
     }
     if(currentPedidoActivo){
@@ -4799,7 +4802,7 @@ async function removeCarritoItem(itemId, precio, pedidoId, pagado, prendaId, mon
     if(prendaId){
       try {
         const rows = await dbGet(`prendas?id=eq.${prendaId}&select=stock`);
-        if(rows.length) await dbPatch(`prendas?id=eq.${prendaId}`,{stock:(rows[0].stock||0)+1});
+        if(rows.length){ const ns=(rows[0].stock||0)+1; await dbPatch(`prendas?id=eq.${prendaId}`,{stock:ns}); const ix=(DB.prendas||[]).findIndex(p=>p.id===prendaId); if(ix>-1) DB.prendas[ix].stock=ns; }
       } catch(e){ console.warn('No se pudo devolver stock:', e.message); }
     }
     toast(itemPagado?'✓ Artículo quitado y su pago descontado':'✓ Artículo eliminado');
